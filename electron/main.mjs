@@ -26,7 +26,7 @@ import {ObsidianSync} from './obsidian.mjs';
 import {AgentRunner} from './agent.mjs';
 import {StudyCards} from './study-review.mjs';
 import {MAX_STUDY_IMPORT_BYTES} from './study-import.mjs';
-import {GitHubUpdates} from './github-updates.mjs';
+import {electronGitHubFetch,GitHubUpdates} from './github-updates.mjs';
 
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 app.setName('聪读');
@@ -399,7 +399,7 @@ async function start(){
       !process.env.CONGDU_DATA_DIR&&!process.env.PAPERDESK_DATA_DIR&&path.basename(process.execPath)==='聪读.exe',
     folder:path.join(app.getPath('userData'),'updates'),
     autoDownload:library.setting('autoDownloadUpdates')===true,
-    fetcher:(url,options)=>net.fetch(url,options),
+    fetcher:(url,options)=>electronGitHubFetch(net,url,options),
     changed:state=>{if(win&&!win.isDestroyed())win.webContents.send('updates:changed',state);}
   });
   translator=new TranslationService({library,client,getConfig:readConfig});

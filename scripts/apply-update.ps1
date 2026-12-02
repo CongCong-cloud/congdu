@@ -21,6 +21,19 @@ function Read-AppVersion([string]$Directory) {
     $package = Join-Path $Directory 'resources/app/package.json'
     return (Get-Content -LiteralPath $package -Raw -Encoding UTF8 | ConvertFrom-Json).version
 }
+function Move-AppDirectory([string]$From,[string]$To) {
+    if ([IO.Path]::GetDirectoryName($From) -ne $parent -or [IO.Path]::GetDirectoryName($To) -ne $parent) {
+        throw '更新目录只能在原程序目录的同一父目录移动。'
+    }
+    for ($i=0; $i -lt 10; $i++) {
+        if (Test-Path -LiteralPath $To) { throw '目标更新目录已存在。' }
+        try { Move-Item -LiteralPath $From -Destination $To -ErrorAction Stop; return }
+        catch {
+            if ($i -eq 9 -or !(Test-Path -LiteralPath $From -PathType Container)) { throw }
+            Start-Sleep -Milliseconds 450
+        }
+    }
+}
 if ($Mode -eq 'Prepare') {
     if (!$Archive -or $Digest.Length -ne 64 -or (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Digest) {
         throw '更新包校验失败。'
@@ -57,15 +70,15 @@ try {
     if ($running -and $running.Path -eq (Join-Path $root '聪读.exe')) { Wait-Process -Id $OldPid -Timeout 45 }
     if ((Read-AppVersion $stagePath) -ne $Version) { throw '暂存更新版本不一致。' }
     $backup = Join-Path $parent ('.congdu-backup-' + [guid]::NewGuid().ToString())
-    [IO.Directory]::Move($root,$backup)
+    Move-AppDirectory $root $backup
     $swapped = $false
     try {
-        [IO.Directory]::Move($stagePath,$root)
+        Move-AppDirectory $stagePath $root
         $swapped = $true
         Start-Process -FilePath (Join-Path $root '聪读.exe') -WorkingDirectory $root
     } catch {
-        if ($swapped -and !(Test-Path -LiteralPath $stagePath)) { [IO.Directory]::Move($root,$stagePath) }
-        if (!(Test-Path -LiteralPath $root)) { [IO.Directory]::Move($backup,$root) }
+        if ($swapped -and !(Test-Path -LiteralPath $stagePath)) { Move-AppDirectory $root $stagePath }
+        if (!(Test-Path -LiteralPath $root)) { Move-AppDirectory $backup $root }
         throw
     }
 } catch {

@@ -27,6 +27,42 @@ export function releaseAsset(release,local,repo=UPDATE_REPOSITORY){
 }
 
 const assetHosts=new Set(['github.com','release-assets.githubusercontent.com','objects.githubusercontent.com']);
+// Electron net.fetch rejects even a manual redirect. net.request lets us inspect
+// each redirect before opening the next host without relying on ambient cookies.
+export function electronGitHubFetch(net,url,options){
+  if(options.redirect!=='manual')return net.fetch(url,options);
+  return new Promise((resolve,reject)=>{
+    const request=net.request({url,redirect:'manual',useSessionCookies:false});
+    function cancel(){
+      request.abort();
+      reject(options.signal?.reason??new Error('下载已取消。'));
+    }
+    const clear=()=>options.signal?.removeEventListener('abort',cancel);
+    request.on('error',error=>{clear();reject(error);});
+    request.on('redirect',(status,_method,target)=>{
+      clear();
+      resolve(new Response(null,{status,headers:{location:target}}));
+      request.abort();
+    });
+    request.on('response',incoming=>{
+      const headers=new Headers();
+      for(const [name,values] of Object.entries(incoming.headers)){
+        for(const value of Array.isArray(values)?values:[values]) if(value!==undefined)headers.append(name,String(value));
+      }
+      incoming.once('close',clear);
+      incoming.once('end',clear);
+      incoming.once('error',clear);
+      if([204,205,304].includes(incoming.statusCode)){
+        incoming.resume();
+        resolve(new Response(null,{status:incoming.statusCode,headers}));
+      }else resolve(new Response(Readable.toWeb(incoming),{status:incoming.statusCode,headers}));
+    });
+    if(options.signal?.aborted){cancel();return;}
+    options.signal?.addEventListener('abort',cancel,{once:true});
+    request.end();
+  });
+}
+
 async function fetchAsset(fetcher,asset,signal){
   let url=new URL(asset.url);
   for(let count=0;count<4;count++){
@@ -39,7 +75,10 @@ async function fetchAsset(fetcher,asset,signal){
       url=new URL(target,url);
       continue;
     }
-    if(!response.ok||!response.body)throw new Error(`下载失败（HTTP ${response.status}）。`);
+    if(!response.ok||!response.body){
+      await response.body?.cancel();
+      throw new Error(`下载失败（HTTP ${response.status}）。`);
+    }
     return response;
   }
   throw new Error('GitHub 下载重定向次数过多。');

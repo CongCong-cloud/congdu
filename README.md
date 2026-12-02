@@ -1,6 +1,6 @@
 # 聪读 Congdu
 
-Windows 用户可从 [GitHub Releases](https://github.com/1455945526-cloud/congdu/releases/latest) 下载最新版 ZIP，完整解压后打开「聪读.exe」。1.1.4 起会自动检查 GitHub Releases。在左侧「检查更新」中可下载更新或开启自动下载，并在校验完成后重启。程序目录和本机文献库分开存储。
+Windows 用户可从 [GitHub Releases](https://github.com/1455945526-cloud/congdu/releases/latest) 下载最新版 ZIP，完整解压后打开「聪读.exe」。1.1.5 起会自动检查 GitHub Releases。在左侧「检查更新」中可下载更新或开启自动下载，并在校验完成后重启。程序目录和本机文献库分开存储。
 
 Windows 本地文献阅读工作台。独立实现，不使用 Scholaread 的代码、账号、私有接口或缓存。
 
