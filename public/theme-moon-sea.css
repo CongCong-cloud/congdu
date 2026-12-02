@@ -1,0 +1,253 @@
+/* ============================================================
+   聪读 · 月光与海蓝主题（moon & sea-blue）
+   在打包样式之后加载，用于覆盖原青绿配色与品牌标识
+   ============================================================ */
+
+:root {
+  color: #232a4d;
+  background: #edf0fa;
+  --ink: #1f2547;
+  --muted: #7a83a6;
+  --teal: #5b63cf;          /* 主强调色：星蓝紫 */
+  --teal-soft: #8b96de;
+  --line: #e2e5f4;
+  --sidebar: #1b2145;       /* 夜空深蓝 */
+  --paper: #ffffff;
+}
+
+/* ---------- 通用 ---------- */
+body { background: #edf0fa; }
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible { outline-color: #7c86e0; }
+
+::selection { background: #c9d0f7; color: #161c3d; }
+
+::-webkit-scrollbar-thumb {
+  background: #bfc6e0;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* ---------- 侧边栏 ---------- */
+.sidebar {
+  background: linear-gradient(180deg, #1e2450 0%, #1a1f3f 62%, #171c38 100%);
+  color: #c3caea;
+}
+
+.brand { color: #ffffff; }
+
+/* 品牌标识：换成本地插画 */
+.brand-mark {
+  background: url("./brand-moon-sea.png") center / cover no-repeat;
+  color: #cfe0ff;
+  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  box-shadow: 0 0 0 1px #ffffff1f, 0 6px 16px #0b0f2ba8;
+}
+.brand-mark svg { display: none !important; }
+
+.brand small { color: #95a0cc; }
+
+.import-button {
+  background: #e9ebfd;
+  color: #3d46a3;
+  border: 1px solid #e9ebfd;
+}
+.import-button:hover:not(:disabled) { background: #ffffff; color: #3d46a3; }
+
+.nav-item { color: #a9b2d8; }
+.nav-item small { color: #a9b2d8; }
+.nav-item:hover { background: #282f60; color: #ffffff; }
+.nav-item.active { background: #2c356b; color: #f2f4ff; }
+.nav-item.active svg { color: #aebdf7; }
+
+.sidebar-divider { background: #333a6b; }
+.sidebar-heading { color: #9aa4cf; }
+.sidebar-copy { color: #a3acd2; }
+
+.reading-paper svg { color: #93a6d8; }
+.reading-paper span { color: #93a0c8; }
+
+.local-indicator { color: #aab4d8; }
+.local-indicator > span { background: #8fa2ef; }
+
+.settings-nav { border-top-color: #333a6b; }
+.version { color: #7d87b4; }
+
+.sidebar .chatgpt-nav { color: #a9b2d8; }
+.chatgpt-account-status { color: #7d8fe0; }
+
+/* ---------- 顶栏 / 主区 ---------- */
+.library-top,
+.reader-top { border-bottom-color: var(--line); }
+
+.breadcrumb { color: #6f789c; }
+.breadcrumb span { color: #c3c8de; }
+.top-status { color: #6b7396; }
+.status-dot { background: #7b8ae0; }
+
+.section-kicker { color: #7a83b8; }
+.muted { color: var(--muted); }
+.document-count { color: #828bb0; }
+
+.library-footer { color: #838bb0; }
+.library-footer svg { color: #7d8bc9; }
+
+/* ---------- 按钮 ---------- */
+.button.primary {
+  background: var(--teal);
+  border-color: var(--teal);
+}
+.button.primary:hover:not(:disabled) { background: #4a52b8; }
+
+.button.secondary {
+  color: #3f4874;
+  border-color: #dbe0f2;
+}
+.button.secondary:hover:not(:disabled) {
+  background: #f2f4fd;
+  border-color: #b8c1ee;
+}
+
+.text-button { color: #5a63b8; }
+.text-button:hover { color: #414aa8; }
+
+.icon-button { color: #7b84ac; }
+.icon-button:hover { background: #eef1fb; color: #3f4894; }
+
+/* ---------- 检索 / 片区分段 ---------- */
+.search-field { border-color: #dce0f1; color: #8a93bb; }
+.search-field input { color: #333c66; }
+.search-field input::placeholder { color: #a3aac9; }
+
+.segmented { background: #e9ecf8; }
+.segmented button { color: #8b93b8; }
+.segmented button.active { background: #ffffff; color: #4a52a8; }
+
+/* ---------- 表 / 列表 ---------- */
+.paper-table { border-color: #e1e5f3; }
+.table-heading { background: #f8f9ff; color: #8f97b8; }
+.paper-row { border-top-color: #edeff8; }
+.paper-row:hover { background: #fafbff; }
+
+.document-cover { border-color: #dde2f2; background: #f5f7fe; color: #7a89c0; }
+.paper-progress { color: #7881a8; }
+.paper-progress > div { background: #e6e9f6; }
+.paper-progress i { background: #8b97e6; }
+
+.empty-library { border-color: #cfd5ea; background: #f6f8ff; }
+.paper-front > span { background: #97a6e2; }
+.paper-back { background: #e9edfb; }
+.illustration-bookmark { background: #e4e8fb; color: #4d57ad; border-color: #f6f8ff; }
+
+/* ---------- 阅读器 ---------- */
+.reading-area { background: #e9ecf8; }
+.reader-toolbar { border-bottom-color: #dde1f0; background: #f8f9ff; }
+.reader-bottom { background: #f8f9ff; border-top-color: #dde1f0; color: #8790b4; }
+.zoom-controls { color: #8b93b8; }
+.page-controls { color: #9099bd; }
+.page-controls input { border-color: #dce0f1; color: #3f4874; }
+.reflow-inline { color: #4c5580; }
+
+.tools-panel { border-color: #dde1f0; }
+.tool-tabs { border-bottom-color: var(--line); }
+.tool-tabs button { color: #8590b8; }
+.tool-tabs button.active { color: #4a52b8; }
+.tool-tabs button.active::after { background: #6b74d6; }
+.tool-tabs small { background: #eef0fb; color: #8590b8; }
+.tools-panel.collapsed .tool-tabs button.active { background: #eef1fb; }
+
+.tool-section-title { color: #6b769c; }
+.language-badge { background: #f0f2fb; color: #8790b4; }
+.source-quote { border-left-color: #c6cdf1; color: #4f5880; }
+.translated-text { color: #3a426e; }
+.language-select { color: #5f6a9e; }
+
+.empty-tool { color: #9ba3c4; }
+.empty-tool h3 { color: #6f7a9e; }
+
+.notes-toolbar h3 { color: #4b5478; }
+.note-composer { border-color: #dde2f0; }
+.note-composer textarea { background: #fbfcff; color: #445088; }
+.note-composer > div:last-child { border-top-color: #eaeef8; }
+
+.page-link { color: #5f6ab8; }
+.note-card { border-bottom-color: #e8eaf5; }
+.note-card > p { color: #525c88; }
+
+.chat-intro .assistant-icon { background: #eef0fb; color: #5a63c8; }
+.chat-intro h3 { color: #3b4470; }
+.question-suggestions button { border-color: #e4e8f5; color: #6a739c; background: #fbfcff; }
+.question-suggestions button:hover { background: #eff1fc; }
+.question-composer { border-color: #d9dff2; background: #fbfcff; }
+.question-composer textarea { color: #525c88; }
+
+.citation { background: #f4f6fe; border-color: #e6e9f6; }
+.citation > span { color: #4f58b0; }
+.citation > svg { color: #a8b0d6; }
+.answer-body { color: #424a76; }
+
+/* ---------- 重排阅读 ---------- */
+.reflow-label { color: #5a64b8; border-bottom-color: #e8eaf6; }
+.reflow-page-label { color: #a2aac9; border-top-color: #e6e9f5; }
+.reflow-translation-toolbar { border-bottom-color: #e9ecf6; }
+.reflow-translation-toolbar strong { color: #3d4784; }
+.reflow-auto-toggle { color: #4a54a4; }
+.reflow-block.selected { background: #f3f5fe; border-color: #ccd3f5; }
+.reflow-document .reflow-block:hover { background: #fcfdff; }
+.reflow-document .reflow-block.selected { background: #f7f9ff; border-color: #dbe1f8; }
+.reflow-block .inline-translation { color: #3f4870; border-top-color: #cdd4ef; }
+.reflow-block-actions { color: #9aa2c2; }
+.block-region:hover::before { background: #dbe2fb; border-color: #8b96de; }
+.block-region:hover > span { background: #e3e8fb; color: #46509a; }
+.block-region.selected { background: #dfe5fb33; box-shadow: 0 0 0 1px #8b96de77; }
+.block-region.selected::before { background: #a3aeea; border-color: #6f7bd6; }
+
+.hl.method { background: #e5ebfc; box-shadow: inset 0 -2px #4f6fc8; }
+.highlight-busy { color: #8792b8; }
+.highlight-legend { color: #7b849f; }
+
+/* ---------- 弹层 ---------- */
+.modal-backdrop { background: #141a3d66; }
+.settings-dialog { box-shadow: 0 20px 80px #141a3d3d; }
+.small-icon { background: #eef0fb; color: #4f58b0; }
+.settings-dialog > label { color: #64709c; }
+.settings-dialog label > input:not([type=checkbox]),
+.settings-dialog label > select { border-color: #dce0f1; background: #fbfcff; color: #3f4874; }
+.provider-hint { background: #f1f3fd; color: #5a6494; }
+.privacy-line { background: #f2f4fd; color: #8b93c8; }
+.connection-status { border-color: #dde2f2; color: #6a739c; }
+.chatgpt-login-panel { background: #f3f5fd; border-color: #dee3f4; }
+.chatgpt-login-panel > p { color: #6b7499; }
+.chatgpt-signin { border-color: #a7b0d4; color: #2b3360; }
+.chatgpt-signin:hover:not(:disabled) { background: #ecf0fb; }
+
+.toast { border-color: #dbe0f4; color: #4f58b0; box-shadow: 0 7px 30px #141a3d26; }
+.toast.error { color: #ad6b61; border-color: #efdad6; }
+
+.plan-welcome-backdrop { background: #191f4270; }
+.plan-welcome > svg { color: #5a63c8; }
+.plan-usage-banner { border-top-color: #e4e8f6; color: #6e78a4; }
+
+/* ---------- 拖放导入 ---------- */
+.pdf-drop-overlay {
+  border-color: #8b96de;
+  background: #eef1fceb;
+  box-shadow: 0 0 0 14px #1b21453d;
+  color: #3f4894;
+}
+.pdf-drop-overlay p { color: #6a7699; }
+
+/* ---------- 研究视图 ---------- */
+.research-head h1 { color: #1f2547; }
+.research-count { background: #eef0fb; color: #6a73b0; }
+.research-ask { border-color: #dde2f2; box-shadow: 0 2px 10px #1b21450f; }
+.research-ask textarea { color: #333d6b; }
+.research-suggestions button { border-color: #e4e8f5; color: #5c6690; }
+.research-suggestions button:hover { border-color: #c3c9f0; color: #4a52b8; }
+.research-answer { border-color: #e3e7f4; }

@@ -1,0 +1,35 @@
+{
+  "name": "congdu",
+  "productName": "聪读",
+  "version": "1.1.4",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/demo.mjs && tsc --noEmit && vite build",
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "bump": "node scripts/bump.mjs",
+    "package": "node scripts/notices.mjs && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "jose": "6.2.13",
+    "sql.js": "1.15.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.0.0",
+    "lucide-react": "1.61.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.624",
+    "playwright": "1.62.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "resedit": "3.1.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.5"
+  }
+}

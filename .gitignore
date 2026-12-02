@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+*.log
+.env
+.env.*
+!.env.example
+public/pdf-assets/
+test-results/
+node_modules*/
+shell/*.exe
+*.sqlite
+*.sqlite-*
+*.sqlite.bak
