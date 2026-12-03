@@ -306,3 +306,18 @@
 .review-count{padding:1px 5px;border-radius:10px;background:#efe4ff;color:#6637a0}
 .reflow-document .reflow-block:focus-within .reflow-source-button{display:inline-flex}
 @media(hover:none){.reflow-document .reflow-block-actions{display:flex}}
+.word-card { display:grid; gap:14px; max-width:78ch; }
+.word-card h3 { font-size:14px; margin:0 0 8px; }
+.word-card-pronunciation { display:flex; align-items:center; gap:8px; }
+.word-card-play { display:inline-grid; place-items:center; width:36px; height:36px; flex-shrink:0; }
+.word-card-definitions,.word-card-examples,.word-card-role { margin:0; }
+.word-card-definitions div { display:flex; gap:10px; margin-bottom:4px; }
+.word-card-definitions dt { font-weight:600; flex-shrink:0; }
+.word-card-definitions dd { margin:0; }
+.word-card-examples { list-style:none; padding:0; display:grid; gap:10px; }
+.word-card-examples li { display:flex; align-items:flex-start; gap:10px; }
+.word-card-examples li>div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.word-card-examples p { margin:3px 0 0; }
+.word-card-source { margin-right:8px; font-size:12px; font-weight:600; }
+.word-card mark { background:#f9e9af; color:#403019; border-radius:3px; }
+.word-card-role { white-space:pre-wrap; }

@@ -2,10 +2,11 @@ import {useEffect,useRef,useState} from 'react';
 import {BookOpen,RotateCcw,Sparkles,X,LoaderCircle,ArrowUpRight,FileUp} from 'lucide-react';
 import {api} from './types';
 import {StudyImport,type ImportRow,type StudyImportDraft} from './StudyImport';
+import {WordCard,type WordDetails} from './WordCard';
 
 export type StudySelection={docId:string;page:number;blockId?:string;term:string;meaning?:string};
 type CardKind='word'|'concept';
-export type StudyCard={id:string;doc_id:string|null;doc_title:string;page:number;import_id:string|null;source_line:number|null;chapter:string;kind:CardKind;term:string;front:string;back:string;context:string;due_at:string;retry_at:string|null;long_due_at:string|null;definition_pending?:boolean};
+export type StudyCard={id:string;doc_id:string|null;doc_title:string;page:number;import_id:string|null;source_line:number|null;chapter:string;kind:CardKind;term:string;front:string;back:string;context:string;due_at:string;retry_at:string|null;long_due_at:string|null;definition_pending?:boolean;word_details?:WordDetails|null};
 export type StudyDraft={selection:StudySelection;front:string;back:string;context:string;loading:boolean;error:string};
 type Grade='again'|'hard'|'good';
 type Preview=Record<Grade,{due_at:string;retry_at:string|null;long_due_at:string}>;
@@ -30,7 +31,7 @@ export function StudyCardEditor({title,term,context,front,back,busy,loading,erro
       {loading?<p className="loading"><LoaderCircle size={17} className="spin"/>正在生成知识点卡片…</p>:<>
         {context&&<details className="study-context"><summary>查看原文片段</summary><p>{context}</p></details>}
         <label>问题<textarea aria-label="问题" value={front} onChange={e=>onChange(e.target.value,back)} maxLength={1000} rows={3}/></label>
-        <label>答案<textarea aria-label="答案" value={back} onChange={e=>onChange(front,e.target.value)} maxLength={2500} rows={5}/></label>
+        <label>{allowEmptyAnswer?'文中作用':'答案'}<textarea aria-label={allowEmptyAnswer?'文中作用':'答案'} value={back} onChange={e=>onChange(front,e.target.value)} maxLength={2500} rows={5}/></label>
       </>}
       {error&&<p className="connection-status" role="alert">{error}</p>}
       <footer><button type="button" className="button secondary" onClick={onClose} disabled={busy}>取消</button>
@@ -51,6 +52,8 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
   const [review,setReview]=useState<StudyCard|null>(null),[preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false),[reviewing,setReviewing]=useState(false);
   const [edit,setEdit]=useState<StudyCard|null>(null);
+  const [openedWord,setOpenedWord]=useState('');
+  const attemptedWords=useRef(new Set<string>());
   const attempt=useRef(''),inFlight=useRef(false);
   const loadVersion=useRef(0);
   async function load(){
@@ -72,6 +75,7 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
   const imports=new Map(cards.flatMap(card=>card.import_id?[[card.import_id,card.doc_title] as const]:[]));
   const visible=cards.filter(card=>(filter==='all'||card.kind===filter)&&(!importId||card.import_id===importId));
   const due=visible.filter(card=>Date.parse(card.due_at)<=time);
+  const currentReview=cards.find(card=>card.id===review?.id)??review;
   function next(card:StudyCard|null){
     setReview(card);setPreview(null);
     if(card)attempt.current=crypto.randomUUID();
@@ -79,7 +83,10 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
   async function reveal(){
     if(!review||inFlight.current)return;
     inFlight.current=true;setBusy(true);
-    try{setPreview(await api<Preview>('studyPreview',{id:review.id}));}
+    try{
+      setPreview(await api<Preview>('studyPreview',{id:review.id}));
+      if(currentReview)enrichOnOpen(currentReview);
+    }
     catch(error){notify(errorText(error),true);}
     finally{inFlight.current=false;setBusy(false);}
   }
@@ -109,6 +116,15 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
   async function enrichWord(card:StudyCard){
     try{await api('studyEnrichWord',card.id);}
     catch(error){notify(errorText(error),true);}
+  }
+  function enrichOnOpen(card:StudyCard){
+    if(card.kind!=='word'||card.word_details||card.definition_pending||attemptedWords.current.has(card.id))return;
+    attemptedWords.current.add(card.id);
+    void api('studyEnrichWord',card.id).catch(()=>{});
+  }
+  function wordAnswer(card:StudyCard){
+    return <WordCard key={card.id} id={card.id} term={card.term} details={card.word_details} role={card.back}
+      pending={card.definition_pending} notify={notify} onEnrich={()=>void enrichWord(card)}/>;
   }
   async function openImport(){
     if(openingImport)return;
@@ -148,7 +164,9 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
       {!loaded?<p className="loading">正在读取卡片…</p>:loadError?<p role="alert">{loadError} <button className="text-button" onClick={()=>void load()}>重试</button></p>
         :reviewing?(review?<article className="library-note-card study-review-card">
           <p className="muted">{typeLabel(review.kind)} · {review.term||sourceLabel(review)}</p><h2>{review.front}</h2>
-          {preview&&<div className="study-card-answer">{(cards.find(card=>card.id===review.id)??review).back||'尚未添加释义。'}{review.context&&<p className="study-excerpt">{review.context}</p>}</div>}
+          {preview&&currentReview&&<div className="study-card-answer">{currentReview.kind==='word'?wordAnswer(currentReview):<>
+            {currentReview.back||'尚未添加答案。'}{review.context&&<p className="study-excerpt">{review.context}</p>}
+          </>}</div>}
           <div className="study-review-actions">
             {preview?(['again','hard','good'] as const).map((grade,index)=><button key={grade} className={`button ${grade==='good'?'primary':'secondary'}`}
               disabled={busy} onClick={()=>void submit(grade)}>{['忘记','模糊','认识'][index]}
@@ -159,16 +177,19 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
         </article>:<div className="study-empty library-note-card"><h2>本轮复习完成</h2><p className="muted">卡片到期后会出现在复习队列。</p></div>)
           :visible.length?<div className="library-note-list">{visible.map(card=><article className="library-note-card" key={card.id}>
             <header><div><h2>{card.front}</h2><p className="muted">{typeLabel(card.kind)} · {sourceLabel(card)}</p>
-              {card.kind==='word'&&<p className="muted">{card.back|| (card.definition_pending?'正在补充本文义…':'尚未添加释义')}</p>}</div>
+              </div>
               <div className="library-note-actions">{card.doc_id&&<button className="text-button" onClick={()=>onOpenSource(card.doc_id!,card.page)}>第 {card.page} 页原文</button>}
-                {card.kind==='word'&&!card.back&&card.context&&<button className="button secondary small" disabled={card.definition_pending}
-                  onClick={()=>void enrichWord(card)}>补充本文义</button>}
+                {card.kind==='word'&&<button className="button secondary small" aria-expanded={openedWord===card.id}
+                  onClick={()=>{const open=openedWord!==card.id;setOpenedWord(open?card.id:'');if(open)enrichOnOpen(card);}}>
+                  {openedWord===card.id?'收起':'查看单词卡'}
+                </button>}
                 <button className="button secondary small" onClick={()=>setEdit(card)}>编辑</button></div></header>
+            {openedWord===card.id&&<div className="study-card-answer">{wordAnswer(card)}</div>}
             <p className="muted">{Date.parse(card.due_at)<=time?'待复习':`下次复习 ${dateLabel(card.due_at)}`}</p>
           </article>)}</div>:<div className="study-empty library-note-card"><BookOpen size={25}/><h2>还没有{filter==='all'?'复习卡片':typeLabel(filter)}</h2>
             <p className="muted">可导入文本卡片，也可以从文献中圈选词汇加入复习。</p></div>}
     </section>
-    {edit&&<StudyCardEditor title="编辑复习卡片" term={edit.term||sourceLabel(edit)} context={edit.context} front={edit.front} back={edit.back} busy={busy}
+    {edit&&<StudyCardEditor title="编辑复习卡片" term={edit.term||sourceLabel(edit)} context={edit.kind==='word'?'':edit.context} front={edit.front} back={edit.back} busy={busy}
       allowEmptyAnswer={edit.kind==='word'} onChange={(front,back)=>setEdit({...edit,front,back})} onClose={()=>setEdit(null)} onSave={()=>void saveEdit()}/>}
     {importDraft&&<StudyImport draft={importDraft} onClose={()=>setImportDraft(null)} onSave={saveImport}/>}
   </>;

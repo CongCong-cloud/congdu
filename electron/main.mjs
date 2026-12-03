@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFile,spawn} from 'node:child_process';
+import {speakStudyText} from './study-speech.mjs';
 import crypto from 'node:crypto';
 import {Library} from './library.mjs';
 import {ModelClient,normalizeSettings,validateSettings,cacheKey,retrieve} from './models.mjs';
@@ -261,11 +262,13 @@ function registerHandlers(){
   };
   handle('study:add-word',input=>{
     const saved=studyCards.addWord(input),config=readConfig();
-    const pending=!saved.card.back&&!!saved.card.context&&!!(config.qaModel||config.model);
+    const pending=!saved.card.word_details&&!!(config.qaModel||config.model);
     if(pending)void enrichStudyWord(saved.card.id).catch(()=>{});
     return {...saved,pending};
   });
   handle('study:enrich-word',id=>enrichStudyWord(boundedString(id)));
+  handle('study:word-source',id=>studyCards.wordSource(boundedString(id)));
+  handle('study:speak',value=>speakStudyText(boundedString(value,4000)));
   handle('study:suggest',input=>studyCards.suggest(input));
   handle('study:add-concept',input=>studyCards.addConcept(input));
   handle('study:edit',input=>studyCards.edit(input));

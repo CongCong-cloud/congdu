@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('paperdesk',{
   onUpdatesChanged:callback=>{const listener=(_event,status)=>callback(status);ipcRenderer.on('updates:changed',listener);return ()=>ipcRenderer.removeListener('updates:changed',listener);},
   studyList:invoke('study:list'),studyAddWord:invoke('study:add-word'),studySuggest:invoke('study:suggest'),
   studyEnrichWord:invoke('study:enrich-word'),
+  studyWordSource:invoke('study:word-source'),
+  studySpeak:invoke('study:speak'),
   studyOpenImport:invoke('study:open-import'),studySaveImport:invoke('study:save-import'),
   onStudyChanged:callback=>{const listener=()=>callback();ipcRenderer.on('study:changed',listener);return ()=>ipcRenderer.removeListener('study:changed',listener);},
   studyAddConcept:invoke('study:add-concept'),studyEdit:invoke('study:edit'),studyPreview:invoke('study:preview'),studyGrade:invoke('study:grade'),

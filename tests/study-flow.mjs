@@ -26,7 +26,10 @@ const server=http.createServer(async(req,res)=>{
   const meaning=body.messages?.[0]?.content.includes('本文语境义');
   if(meaning)await meaningGate;
   const content=card?JSON.stringify({front:'阅读一篇研究论文是什么过程？',back:'是一个主动的过程。'})
-    :meaning?JSON.stringify({meaning:'需要主动参与和思考的过程'}):'学术阅读';
+    :meaning?JSON.stringify({meaning:'需要主动参与和思考的过程',ipa:'/ˈæktɪv ˈprɑːses/',
+      definitions:[{pos:'名词短语',meanings:['主动过程','活跃过程']}],sourceTranslation:'阅读研究论文是一个主动的过程。',
+      examples:[{text:'Learning is an active process.',translation:'学习是一个主动的过程。'},
+        {text:'Recovery can be an active process.',translation:'恢复可以是一个主动的过程。'}]}):'学术阅读';
   res.end(JSON.stringify({choices:[{message:{content}}]}));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -79,7 +82,7 @@ try{
   await paragraph.waitFor();
   await selectTerm(paragraph,'active process');
   await window.getByRole('menuitem',{name:'加入单词复习',exact:true}).click();
-  await window.getByText('正在后台补充本文义。',{exact:false}).waitFor();
+  await window.getByText('正在后台补充释义和例句。',{exact:false}).waitFor();
   const pending=await window.evaluate(async()=>await window.paperdesk.studyList());
   const savedWord=pending.data.find(card=>card.term==='active process');
   assert.equal(savedWord.back,'');
@@ -109,7 +112,16 @@ try{
   await window.getByRole('button',{name:'返回文献库'}).click();
   await window.getByRole('button',{name:'复习',exact:true}).click();
   await window.getByText('3 张卡片，3 张到期',{exact:true}).waitFor();
-  await window.getByText('需要主动参与和思考的过程',{exact:true}).waitFor();
+  const word=window.locator('.library-note-card').filter({has:window.getByRole('heading',{name:'active process',exact:true})});
+  await word.getByRole('button',{name:'查看单词卡'}).click();
+  await word.getByText('需要主动参与和思考的过程',{exact:true}).waitFor();
+  assert.equal(await word.locator('.word-card-examples li').count(),3);
+  assert.equal(await word.locator('.word-card-examples mark').count(),3);
+  assert.match(await word.locator('.word-card-examples li').first().innerText(),/Reading a research paper is an active process\./);
+  assert.equal(await word.getByRole('button',{name:/发音|朗读/}).count(),4);
+  const playback=await window.evaluate(()=>window.paperdesk.studySpeak('active process'));
+  assert.equal(playback.ok,true,playback.error);
+  await window.screenshot({path:path.join(directory,'study-word.png')});
   await window.getByRole('button',{name:'知识点卡片',exact:true}).click();
   await window.getByText('1 张卡片，1 张到期',{exact:true}).waitFor();
   await window.getByRole('button',{name:'开始复习',exact:true}).click();

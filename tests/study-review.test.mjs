@@ -60,34 +60,43 @@ test('short retry leaves the cross-day plan intact, and later reviews apply the 
   assert.ok(lapse.interval_days<next.interval_days);
 });
 
-test('word meanings enrich in the background, deduplicate requests and preserve manual edits',async t=>{
+test('word details keep one exact source sentence and preserve manual roles',async t=>{
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'congdu-study-meaning-'));
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
   const library=await Library.open(folder);
   t.after(()=>library.db.close());
   library.db.run("INSERT INTO documents(id,hash,title,filename,pages,created) VALUES ('doc','hash','Fixture','paper.pdf',1,'2026-12-02')");
-  library.db.run("INSERT INTO blocks(id,doc_id,page,kind,text,bbox,position) VALUES ('block','doc',1,'text','Gene expression was measured in the cultures.','[]',1)");
+  library.db.run("INSERT INTO blocks(id,doc_id,page,kind,text,bbox,position) VALUES ('block','doc',1,'text','Gene expression was measured in the cultures. A second measurement followed.','[]',1)");
   const requests=[];
   const cards=new StudyCards(library,{completion(messages,id,purpose){
     return new Promise(resolve=>requests.push({messages,purpose,resolve}));
   }});
+  const answer=(term,meaning)=>JSON.stringify({meaning,ipa:'/test/',sourceTranslation:'原文译文',
+    definitions:[{pos:'名词',meanings:['含义一','含义二']}],
+    examples:[{text:`We discussed ${term}.`,translation:'我们讨论了这个词。'},
+      {text:`They studied ${term}.`,translation:'他们研究了这个词。'}]});
   const word=cards.addWord({docId:'doc',page:1,blockId:'block',term:'expression'}).card;
   const first=cards.enrichWord(word.id);
   assert.equal(cards.enrichWord(word.id),first);
   assert.equal(cards.list()[0].definition_pending,true);
   assert.equal(cards.get(word.id).back,'');
   assert.deepEqual(JSON.parse(requests[0].messages[1].content),
-    {term:'expression',page:1,excerpt:'Gene expression was measured in the cultures.'});
+    {term:'expression',page:1,excerpt:'Gene expression was measured in the cultures. A second measurement followed.',
+      originalSentence:'Gene expression was measured in the cultures.'});
   assert.equal(requests[0].purpose,'qa');
   cards.edit({id:word.id,front:word.front,back:'基因在培养物中的表达'});
-  requests[0].resolve('{"meaning":"基因表达"}');
-  assert.equal((await first).back,'基因在培养物中的表达');
+  requests[0].resolve(answer('expression','基因表达'));
+  const enriched=await first;
+  assert.equal(enriched.back,'基因在培养物中的表达');
+  assert.deepEqual(enriched.word_details.definitions,[{pos:'名词',meanings:['含义一','含义二']}]);
+  assert.equal(enriched.word_details.examples.length,2);
+  assert.equal(enriched.word_details.sentence,'Gene expression was measured in the cultures.');
   const extra=cards.addWord({docId:'doc',page:1,blockId:'block',term:'cultures'}).card;
   const failed=cards.enrichWord(extra.id);
   requests[1].resolve('null');
   await assert.rejects(failed,/未返回可用/);
   assert.equal(cards.get(extra.id).back,'');
   const later=cards.enrichWord(extra.id);
-  requests[2].resolve('{"meaning":"实验中的培养物"}');
+  requests[2].resolve(answer('cultures','实验中的培养物'));
   assert.equal((await later).back,'实验中的培养物');
 });

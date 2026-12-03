@@ -671,7 +671,7 @@ export default function App(){
     try{
       const {duplicate,pending}=await api<{duplicate:boolean;pending:boolean}>('studyAddWord',selection);
       const message=duplicate?`已在单词复习中：${selection.term}`:`已加入单词复习：${selection.term}`;
-      notify(pending?`${message}\n正在后台补充本文义。`:message);
+      notify(pending?`${message}\n正在后台补充释义和例句。`:message);
     }catch(error){notify(errorText(error),true);}
   }
   async function generateStudyCard(selection:StudySelection){
