@@ -13,8 +13,9 @@ const artifact=process.env.PAPERDESK_TEST_EXECUTABLE;
 const directory=process.env.PAPERDESK_SCREENSHOTS;
 const data=fs.mkdtempSync(path.join(directory,'data-'));
 const requests=[],errors=[];
-let releaseMeaning;
+let releaseMeaning,observeMeaning;
 const meaningGate=new Promise(resolve=>{releaseMeaning=resolve;});
+const meaningReceived=new Promise(resolve=>{observeMeaning=resolve;});
 const server=http.createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json');
   if(req.url==='/v1/models'){res.end(JSON.stringify({data:[{id:'study-fixture'}]}));return;}
@@ -23,9 +24,13 @@ const server=http.createServer(async(req,res)=>{
   const body=JSON.parse(payload);
   requests.push(body);
   const card=body.messages?.[0]?.content.includes('主动回忆卡');
+  const chapter=body.messages?.[0]?.content.includes('最多')&&body.messages?.[0]?.content.includes('blockId');
   const meaning=body.messages?.[0]?.content.includes('本文语境义');
-  if(meaning)await meaningGate;
-  const content=card?JSON.stringify({front:'阅读一篇研究论文是什么过程？',back:'是一个主动的过程。'})
+  if(meaning){observeMeaning(JSON.parse(body.messages[1].content));await meaningGate;}
+  const block=chapter?JSON.parse(body.messages[1].content).blocks.find(item=>item.text.includes('Reading a research paper is an active process.')):null;
+  const content=chapter?JSON.stringify({cards:block?[{front:'本节如何描述论文阅读？',back:'阅读需要主动参与。',
+    blockId:block.blockId,quote:'Reading a research paper is an active process.'}]:[]})
+    :card?JSON.stringify({front:'阅读一篇研究论文是什么过程？',back:'是一个主动的过程。'})
     :meaning?JSON.stringify({meaning:'需要主动参与和思考的过程',ipa:'/ˈæktɪv ˈprɑːses/',
       definitions:[{pos:'名词短语',meanings:['主动过程','活跃过程']}],sourceTranslation:'阅读研究论文是一个主动的过程。',
       examples:[{text:'Learning is an active process.',translation:'学习是一个主动的过程。'},
@@ -87,12 +92,13 @@ try{
   const savedWord=pending.data.find(card=>card.term==='active process');
   assert.equal(savedWord.back,'');
   assert.equal(savedWord.definition_pending,true);
+  const meaningInput=await Promise.race([meaningReceived,new Promise((_,reject)=>setTimeout(()=>reject(Error('Word model was not called')),12000).unref())]);
+  assert.equal(meaningInput.term,'active process');
   releaseMeaning();
   await window.waitForFunction(async()=>{
     const cards=await window.paperdesk.studyList();
     return cards.data.some(card=>card.term==='active process'&&card.back==='需要主动参与和思考的过程');
   });
-  assert.ok(requests.some(body=>body.messages?.[0]?.content.includes('本文语境义')&&JSON.parse(body.messages[1].content).term==='active process'));
   await selectTerm(paragraph,'research paper');
   await window.getByRole('menuitem',{name:'生成知识点卡片',exact:true}).click();
   const preview=window.getByRole('dialog',{name:'知识点卡片'});
@@ -138,8 +144,26 @@ try{
   await window.getByText('1 张卡片，0 张到期',{exact:true}).waitFor();
   await window.getByRole('button',{name:/第 \d+ 页原文/}).click();
   await window.getByRole('button',{name:'返回文献库'}).waitFor();
+  await window.waitForFunction(()=>CSS.highlights.has('congdu-study-source'));
+  await window.getByRole('button',{name:'章节制卡',exact:true}).click();
+  await window.getByRole('button',{name:'生成预览',exact:true}).click();
+  const sectionPreview=window.getByRole('dialog',{name:'预览导入卡片'});
+  await sectionPreview.getByText('Reading a research paper is an active process.',{exact:true}).waitFor();
+  await sectionPreview.getByRole('button',{name:'导入 1 张卡片',exact:true}).click();
+  await window.getByText('已加入 1 张知识点卡',{exact:true}).waitFor();
+  await window.getByRole('button',{name:'返回文献库'}).click();
+  await window.getByRole('button',{name:'复习',exact:true}).click();
+  await window.getByLabel('每日新学上限').fill('0');
+  await window.getByRole('button',{name:'开始复习',exact:true}).waitFor();
+  assert.equal(await window.getByRole('button',{name:'开始复习',exact:true}).isEnabled(),false);
+  await window.getByLabel('每日新学上限').fill('3');
+  await window.getByLabel('每批复习张数').fill('1');
+  await window.getByRole('button',{name:'开始复习',exact:true}).click();
+  await window.getByRole('button',{name:'查看答案',exact:true}).click();
+  await window.getByRole('button',{name:/^认识/}).click();
+  await window.getByRole('button',{name:'继续下一批',exact:true}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS: PDF and reflow selection, offline save, background word definition, concept generation, rating, restart, source navigation');
+  console.log('PASS: PDF and reflow selection, word definition and pronunciation, exact source highlight, chapter preview, daily limit, batches, rating and restart');
 }finally{
   releaseMeaning();
   await app?.close();

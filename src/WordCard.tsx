@@ -10,6 +10,8 @@ export type WordDetails={
   examples:Example[];
   sentence:string;
   sourceTranslation:string;
+  dictionary?:'WordNet';
+  contextSense?:{pos:string;meaning:string}|null;
 };
 
 function Highlighted({text,term}:{text:string;term:string}){
@@ -51,10 +53,15 @@ export function WordCard({id,term,details,role,pending,onEnrich,notify}:{
       {play(term,'播放单词发音')}
     </div>
     <section><h3>释义</h3>
+      {details?.dictionary&&<p className="muted">WordNet 义项 · 模型译释</p>}
+      {details?.contextSense&&<p><strong>本篇用义</strong> · {details.contextSense.pos} {details.contextSense.meaning}</p>}
       {details?<dl className="word-card-definitions">{details.definitions.map(({pos,meanings},index)=><div key={index}>
         <dt>{pos}</dt><dd>{meanings.join('；')}</dd>
       </div>)}</dl>:<button type="button" className="button secondary small" disabled={pending} onClick={onEnrich}>
         {pending?'正在补充释义和例句…':'补充释义和例句'}
+      </button>}
+      {details&&!details.dictionary&&<button type="button" className="text-button" disabled={pending} onClick={onEnrich}>
+        {pending?'正在匹配词典…':'用词典补充'}
       </button>}
     </section>
     {examples.length>0&&<section><h3>例句</h3>

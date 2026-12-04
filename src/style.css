@@ -321,3 +321,12 @@
 .word-card-source { margin-right:8px; font-size:12px; font-weight:600; }
 .word-card mark { background:#f9e9af; color:#403019; border-radius:3px; }
 .word-card-role { white-space:pre-wrap; }
+.study-daily { margin-bottom:16px; }
+.study-daily h2 { margin:0 0 8px; font-size:16px; }
+.study-daily p { margin:0 0 10px; }
+.study-limits,.study-forecast { display:flex; flex-wrap:wrap; gap:8px 16px; }
+.study-limits { margin-bottom:8px; }
+.study-limits label { display:flex; align-items:center; gap:6px; }
+.study-limits input { width:66px; }
+.study-forecast { list-style:none; padding:0; }
+::highlight(congdu-study-source) { background:#f9e9af; color:#362a12; }

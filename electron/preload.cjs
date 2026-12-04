@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('paperdesk',{
   studyList:invoke('study:list'),studyAddWord:invoke('study:add-word'),studySuggest:invoke('study:suggest'),
   studyEnrichWord:invoke('study:enrich-word'),
   studyWordSource:invoke('study:word-source'),
+  studySourceAnchor:invoke('study:source-anchor'),
+  studyChapters:invoke('study:chapters'),studySuggestChapter:invoke('study:suggest-chapter'),studySaveChapter:invoke('study:save-chapter'),
   studySpeak:invoke('study:speak'),
   studyOpenImport:invoke('study:open-import'),studySaveImport:invoke('study:save-import'),
   onStudyChanged:callback=>{const listener=()=>callback();ipcRenderer.on('study:changed',listener);return ()=>ipcRenderer.removeListener('study:changed',listener);},
@@ -21,6 +23,7 @@ contextBridge.exposeInMainWorld('paperdesk',{
   connectorStatus:invoke('connector:status'),connectorPairing:invoke('connector:pairing'),connectorRevoke:invoke('connector:revoke'),captureDetails:invoke('capture:details'),captureFetchPdf:invoke('capture:fetchPdf'),captureOpen:invoke('capture:open'),captureDownload:invoke('capture:download'),
   onConnectorChanged:callback=>{const listener=()=>callback();ipcRenderer.on('connector:changed',listener);return ()=>ipcRenderer.removeListener('connector:changed',listener);},
   list:invoke('library:list'),importFiles:invoke('library:import'),openDemo:invoke('library:demo'),
+  zoteroOpen:invoke('zotero:open'),zoteroSave:invoke('zotero:save'),
   importDroppedFiles:files=>{
     try{
       if(!Array.isArray(files)||!files.length||files.length>100)throw new Error('请一次拖入 1–100 个 PDF 文件。');

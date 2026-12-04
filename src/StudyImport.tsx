@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {FileText,X} from 'lucide-react';
 
-export type ImportRow={id:string;line:number;chapter:string;mode:'pair'|'reference';front:string;back:string};
+export type ImportRow={id:string;line:number;chapter:string;mode:'pair'|'reference';front:string;back:string;quote?:string;page?:number};
 export type StudyImportDraft={token:string;source:string;cards:ImportRow[];skipped:number};
 
 export function StudyImport({draft,onClose,onSave}:{draft:StudyImportDraft;onClose:()=>void;onSave:(rows:ImportRow[])=>Promise<void>}){
@@ -54,7 +54,8 @@ export function StudyImport({draft,onClose,onSave}:{draft:StudyImportDraft;onClo
         {visible.slice(page*pageSize,(page+1)*pageSize).map(row=><article className="library-note-card" key={row.id}>
           <label className="study-import-check"><input type="checkbox" aria-label={`选择第 ${row.line} 行`} checked={picked.has(row.id)} disabled={busy}
             onChange={e=>{const checked=e.target.checked;setPicked(previous=>{const next=new Set(previous);if(checked)next.add(row.id);else next.delete(row.id);return next;});}}/>
-            第 {row.line} 行{row.mode==='reference'?' · 自测参考':''}{row.chapter?` · ${row.chapter}`:''}</label>
+            {row.page?`第 ${row.page} 页`:`第 ${row.line} 行`}{row.mode==='reference'?' · 自测参考':''}{row.chapter?` · ${row.chapter}`:''}</label>
+          {row.quote&&<blockquote className="study-excerpt">{row.quote}</blockquote>}
           <textarea aria-label={`第 ${row.line} 行问题`} value={row.front} rows={2} maxLength={1000} disabled={busy}
             onChange={e=>update(row.id,'front',e.target.value)}/>
           <textarea aria-label={`第 ${row.line} 行答案`} value={row.back} rows={3} maxLength={2500} disabled={busy}

@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {Readable,Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
-export const UPDATE_REPOSITORY='1455945526-cloud/congdu';
+export const UPDATE_REPOSITORY='CongCong-cloud/congdu';
 const maximumSize=700*1024*1024;
 const versionFormat=/^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 

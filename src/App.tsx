@@ -6,7 +6,10 @@ import type {PDFDocumentProxy,PDFPageProxy} from 'pdfjs-dist';
 import {BookOpen,Library,Star,Clock3,Settings2,Plus,Search,ArrowUpRight,FileText,ChevronLeft,ChevronRight,AlignLeft,Columns2,Languages,MessageSquare,StickyNote,Download,Trash2,X,Check,LoaderCircle,Link2,RefreshCw,ArrowUp,Minus,ScanText,Pencil,Undo2,Eraser,FolderPlus,Folder,FolderOpen,BookMarked,ShieldCheck,ChevronDown,PanelLeftClose,PanelLeftOpen,LogIn,Sparkles} from 'lucide-react';
 import {api,groupHighlights,type HighlightSpan,type Paper,type Block,type Note,type LibraryNote,type ResearchAnswerLink,type Vocab,type Settings,noteTurnId,type ReadingAnswer,type ReadingTurn,type QuestionAnchor,type AuthStatus,type ModelOption,type RememberedProvider,type Collection} from './types';
 import {LibraryNotes} from './LibraryNotes';
-import {Study,StudyCardEditor,type StudyDraft,type StudySelection} from './Study';
+import {Study,StudyCardEditor,type StudyDraft,type StudySelection,type StudySource} from './Study';
+import {waitForStudyQuote} from './study-location';
+import {StudyChapter} from './StudyChapter';
+import {ZoteroImport,type ZoteroDraft} from './ZoteroImport';
 import {Updates} from './Updates';
 import {loadPdf} from './pdf';
 import {extractPage} from './extract.mjs';
@@ -105,6 +108,8 @@ export default function App(){
   const [deviceSyncOpen,setDeviceSyncOpen]=useState(false);
   const [view,setView]=useState<'library'|'research'|'notes'|'study'>('library'),[page,setPage]=useState(1),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'pdf'|'reflow'>('pdf'),[tab,setTab]=useState<Tab>('translate'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[captureInfo,setCaptureInfo]=useState<Paper|null>(null),[connectorOpen,setConnectorOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[settings,setSettings]=useState<Settings|null>(null),[rightOpen,setRightOpen]=useState(true);
   const [studyDraft,setStudyDraft]=useState<StudyDraft|null>(null),[studySaving,setStudySaving]=useState(false);
+  const [chapterOpen,setChapterOpen]=useState(false);
+  const [zoteroDraft,setZoteroDraft]=useState<ZoteroDraft|null>(null),[loadingZotero,setLoadingZotero]=useState(false);
   const studyRequest=useRef<string|null>(null),studySaveLock=useRef(false);
   const [researchJump,setResearchJump]=useState<ResearchAnswerLink|null>(null);
   const answerNoteSaving=useRef(false);
@@ -403,9 +408,24 @@ export default function App(){
     }catch(e){notify(errorText(e),true);}finally{importLock.current=false;setImporting(false);}
   }
   async function demo(){try{const paper=await api<Paper>('openDemo');await refresh();await openPaper(paper);}catch(e){notify(errorText(e),true);}}
-  async function openSource(docId:string,page:number){
+  async function openZotero(){
+    setLoadingZotero(true);
+    try{setZoteroDraft(await api<ZoteroDraft|null>('zoteroOpen'));}
+    catch(error){notify(errorText(error),true);}
+    finally{setLoadingZotero(false);}
+  }
+  const [studyJump,setStudyJump]=useState<{docId:string;source:StudySource}|null>(null);
+  useEffect(()=>{
+    if(!active||active.id!==studyJump?.docId||busy||!readingRef.current)return;
+    return waitForStudyQuote(readingRef.current,studyJump.source);
+  },[active?.id,studyJump,busy,mode]);
+  async function openSource(docId:string,page:number,source?:StudySource){
     const paper=papers.find(p=>p.id===docId);
-    if(paper)await openPaper(paper,page);
+    setStudyJump(null);
+    if(paper){
+      await openPaper(paper,page);
+      if(source?.quote&&activeRef.current===docId){setMode('reflow');setStudyJump({docId,source});}
+    }
   }
   function openLibraryNote(note:LibraryNote){
     if(note.conversation_id&&note.answer_turn_id){
@@ -878,7 +898,8 @@ export default function App(){
       {!active?(view==='study'?<Study onOpenSource={openSource} notify={notify}/>:view==='research'?<Research jump={researchJump} onJumpHandled={()=>setResearchJump(null)} papers={papers} settings={settings} onSettings={()=>setSettingsOpen(true)} onOpenSource={openSource} notify={notify}/>:view==='notes'?<LibraryNotes papers={papers} query={noteSearch} onQuery={setNoteSearch} documentId={noteDocument} onDocument={setNoteDocument} onOpen={openLibraryNote} onChanged={()=>{void refresh().catch(e=>notify(errorText(e),true));}}/>:<>
         <header className="library-top"><div className="breadcrumb">我的工作台 <span>/</span> 文献库</div><div className="top-status"><span className="status-dot"/>{settings?.model?settings.model:'本地优先'}</div></header>
         <section className="library-content">
-          <div className="library-heading"><div><p className="section-kicker">阅读，留下自己的理解</p><h1>{filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'}</h1><p className="muted">{papers.length?`${papers.length} 篇文献，随时接着读。`:'从导入第一篇论文开始，建立你的阅读空间。'}</p></div><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div>
+          <div className="library-heading"><div><p className="section-kicker">阅读，留下自己的理解</p><h1>{filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'}</h1><p className="muted">{papers.length?`${papers.length} 篇文献，随时接着读。`:'从导入第一篇论文开始，建立你的阅读空间。'}</p></div>
+            <div className="study-header-actions"><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
           <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、文件名或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><span className="document-count">{visible.length} 篇文献</span></div>
           <div className="collection-bar" role="tablist" aria-label="文献分区">
             <button type="button" role="tab" aria-selected={collectionFilter==='all'} className={`collection-chip${collectionFilter==='all'?' active':''}`} onClick={()=>setCollectionFilter('all')}>全部<span>{papers.length}</span></button>
@@ -898,6 +919,7 @@ export default function App(){
         </section>
       </>):active.source_type&&active.source_type!=='pdf'?<CaptureDetails paper={active} home={home} notify={notify}/>:(<>
         <header className="reader-top"><button className="icon-button" onClick={home} aria-label="返回文献库"><ChevronLeft size={20}/></button><div className="reader-title" title={`${active.title}${active.parser==='docling'?' · Docling 增强解析':' · 基础文字提取'}${busy?` · ${busy}`:''}`}><strong>{active.title}</strong></div><div className="segmented"><button className={mode==='pdf'?'active':''} onClick={()=>switchMode('pdf')}><Columns2 size={15}/>原版</button><button className={mode==='reflow'?'active':''} onClick={()=>switchMode('reflow')}><AlignLeft size={15}/>重排</button></div>
+          <button className="text-button" disabled={!!busy||!blocks.length} onClick={()=>setChapterOpen(true)}>章节制卡</button>
           <div className="reader-ink">
             <button type="button" className={`ink-toggle${inkOn?' on':''}`} aria-pressed={inkOn} aria-label="涂改标注" title="涂改标注：开启后可在页面上自由书写，滚轮与翻页照常可用" onClick={()=>setInkOn(value=>!value)}><Pencil size={13}/>涂改</button>
             {inkOn&&<div className="ink-tools" role="group" aria-label="涂改工具">
@@ -952,6 +974,10 @@ export default function App(){
     {toast&&<div className={`toast ${toast.error?'error':''}`} role="status">{toast.error?<X size={17}/>:<Check size={17}/>}<span>{toast.message}</span>{toast.error&&/用量已达上限|无法使用 ChatGPT 套餐额度/.test(toast.message)&&<button className="button primary small" onClick={()=>api('authUsage')}>管理用量</button>}<button className="icon-button" onClick={()=>setToast(null)} aria-label="关闭提示"><X size={14}/></button></div>}
     {correction&&<ReadingToolsDialog key={correction.page} correction={correction} hidden={!correctionVisible} onClose={()=>setCorrection(null)} onSave={saveCorrection} onSource={block=>{setCorrectionVisible(false);jumpOriginal(block);}}/>}
     {reviewOpen&&<ReadingToolsDialog items={reviewItems} onClose={()=>setReviewOpen(false)} onBind={item=>{setReviewOpen(false);setBinding(item);switchMode('reflow',item.page);}}/>}
+    {zoteroDraft&&<ZoteroImport draft={zoteroDraft} onClose={()=>setZoteroDraft(null)} onImported={async(added,duplicates)=>{
+      await refresh();await loadCollections();notify(`已新增 ${added} 篇，复用 ${duplicates} 篇已入库文献`);
+    }}/>}
+    {chapterOpen&&active&&<StudyChapter docId={active.id} page={page} onClose={()=>setChapterOpen(false)} notify={notify}/>}
     {studyDraft&&<StudyCardEditor title="知识点卡片" term={studyDraft.selection.term} context={studyDraft.context} front={studyDraft.front} back={studyDraft.back}
       loading={studyDraft.loading} busy={studySaving} error={studyDraft.error} onClose={closeStudyDraft} onSave={()=>void saveStudyDraft()}
       onChange={(front,back)=>setStudyDraft(draft=>draft&&{...draft,front,back})} onRetry={()=>void generateStudyCard(studyDraft.selection)}/>}

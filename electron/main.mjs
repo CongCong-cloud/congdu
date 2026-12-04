@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFile,spawn} from 'node:child_process';
 import {speakStudyText} from './study-speech.mjs';
+import {readZoteroImport,saveZoteroImport} from './zotero-import.mjs';
+import {createStudyDictionary} from './study-dictionary.mjs';
 import crypto from 'node:crypto';
 import {Library} from './library.mjs';
 import {ModelClient,normalizeSettings,validateSettings,cacheKey,retrieve} from './models.mjs';
@@ -127,6 +129,28 @@ function registerHandlers(){
   };
   handle('library:import',async()=>{const result=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'PDF 文献',extensions:['pdf']}]});return result.canceled?[]:importPaths(result.filePaths);});
   handle('library:import-paths',importPaths);
+  let zoteroDraft=null,zoteroBusy=false;
+  handle('zotero:open',async()=>{
+    if(zoteroBusy)throw Error('正在处理 Zotero 文献，请稍候。');
+    zoteroBusy=true;
+    try{
+      const result=await dialog.showOpenDialog(win,{title:'选择 Zotero 数据目录',defaultPath:path.join(app.getPath('home'),'Zotero'),properties:['openDirectory']});
+      if(result.canceled)return null;
+      if(!fs.existsSync(path.join(result.filePaths[0],'zotero.sqlite')))throw Error('请选择包含 zotero.sqlite 的 Zotero 数据目录。');
+      zoteroDraft=await readZoteroImport(result.filePaths[0],new Set(library.list().map(doc=>doc.hash)));
+      const {token,collections,entries}=zoteroDraft;
+      return {token,collections,entries:entries.map(({id,title,groups,state})=>({id,title,groups,state}))};
+    }finally{zoteroBusy=false;}
+  });
+  handle('zotero:save',async input=>{
+    if(zoteroBusy)throw Error('正在处理 Zotero 文献，请稍候。');
+    zoteroBusy=true;
+    try{
+      const result=await saveZoteroImport(library,zoteroDraft,input);
+      if(!result.errors.length)zoteroDraft=null;
+      return result;
+    }finally{zoteroBusy=false;}
+  });
   handle('library:demo',()=>library.importFile(path.join(root,'assets','reading-guide.pdf')));
   handle('library:pdf',(id)=>new Uint8Array(fs.readFileSync(library.file(boundedString(id)))));
   handle('library:blocks',(id)=>library.blocks(boundedString(id)));
@@ -255,8 +279,8 @@ function registerHandlers(){
   });
   handle('study:save-import',input=>studyCards.saveImport(input));
   const notifyStudyChanged=()=>{if(win&&!win.isDestroyed())win.webContents.send('study:changed');};
-  const enrichStudyWord=id=>{
-    const result=studyCards.enrichWord(id);
+  const enrichStudyWord=(id,refresh=false)=>{
+    const result=studyCards.enrichWord(id,refresh);
     notifyStudyChanged();
     return result.finally(notifyStudyChanged);
   };
@@ -266,8 +290,12 @@ function registerHandlers(){
     if(pending)void enrichStudyWord(saved.card.id).catch(()=>{});
     return {...saved,pending};
   });
-  handle('study:enrich-word',id=>enrichStudyWord(boundedString(id)));
+  handle('study:enrich-word',(id,refresh)=>enrichStudyWord(boundedString(id),refresh===true));
   handle('study:word-source',id=>studyCards.wordSource(boundedString(id)));
+  handle('study:source-anchor',id=>studyCards.sourceAnchor(boundedString(id)));
+  handle('study:chapters',id=>studyCards.chapterList(boundedString(id)));
+  handle('study:suggest-chapter',input=>studyCards.suggestChapter(input));
+  handle('study:save-chapter',input=>studyCards.saveChapter(input));
   handle('study:speak',value=>speakStudyText(boundedString(value,4000)));
   handle('study:suggest',input=>studyCards.suggest(input));
   handle('study:add-concept',input=>studyCards.addConcept(input));
@@ -381,7 +409,8 @@ async function applyGitHubUpdate(){
 
 async function start(){
   library=await Library.open(app.getPath('userData'));
-  deviceSync=new DeviceSyncServer({library,port:Number(process.env.CONGDU_DEVICE_SYNC_PORT)||23124,protect:key=>{if(!safeStorage.isEncryptionAvailable())throw Error('系统加密不可用，无法开启同步');return safeStorage.encryptString(key).toString('base64');},unprotect:value=>safeStorage.decryptString(Buffer.from(value,'base64')),onChange:()=>win?.webContents.send('device-sync:changed')});
+  deviceSync=new DeviceSyncServer({library,port:Number(process.env.CONGDU_DEVICE_SYNC_PORT)||23124,protect:key=>{if(!safeStorage.isEncryptionAvailable())throw Error('系统加密不可用，无法开启同步');return safeStorage.encryptString(key).toString('base64');},unprotect:value=>safeStorage.decryptString(Buffer.from(value,'base64')),onChange:()=>win?.webContents.send('device-sync:changed'),
+    study:()=>studyCards,onStudyChange:()=>win?.webContents.send('study:changed')});
   if(library.setting('deviceSyncEnabled'))await deviceSync.start().catch(()=>{});
   connector=new ConnectorServer({library,version:app.getVersion(),port:process.env.CONGDU_CONNECTOR_PORT?Number(process.env.CONGDU_CONNECTOR_PORT):23120,onChange:()=>win?.webContents.send('connector:changed'),onError:(route,message)=>{
     // 采集失败时把原因写进日志，便于排查（不含令牌与正文）。
@@ -395,7 +424,9 @@ async function start(){
     openBrowser:url=>shell.openExternal(url),fetcher:(url,options)=>net.fetch(url,options),
   });
   client=new ModelClient(readConfig,force=>readConfig().provider==='chatgpt'?chatgpt.accessToken(force):readKey(),(url,options)=>net.fetch(url,options));
-  studyCards=new StudyCards(library,client);
+  const dictionaryFolder=path.join(root,app.isPackaged?'dist':'public','wordnet');
+  const dictionary=createStudyDictionary(async bucket=>JSON.parse(await fs.promises.readFile(path.join(dictionaryFolder,bucket+'.json'),'utf8')));
+  studyCards=new StudyCards(library,client,dictionary);
   updates=new GitHubUpdates({
     version:app.getVersion(),
     enabled:app.isPackaged&&process.platform==='win32'&&process.arch==='x64'&&

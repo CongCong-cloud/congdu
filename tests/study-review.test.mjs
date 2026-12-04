@@ -77,6 +77,7 @@ test('word details keep one exact source sentence and preserve manual roles',asy
       {text:`They studied ${term}.`,translation:'他们研究了这个词。'}]});
   const word=cards.addWord({docId:'doc',page:1,blockId:'block',term:'expression'}).card;
   const first=cards.enrichWord(word.id);
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(cards.enrichWord(word.id),first);
   assert.equal(cards.list()[0].definition_pending,true);
   assert.equal(cards.get(word.id).back,'');
@@ -93,10 +94,12 @@ test('word details keep one exact source sentence and preserve manual roles',asy
   assert.equal(enriched.word_details.sentence,'Gene expression was measured in the cultures.');
   const extra=cards.addWord({docId:'doc',page:1,blockId:'block',term:'cultures'}).card;
   const failed=cards.enrichWord(extra.id);
+  await new Promise(resolve=>setImmediate(resolve));
   requests[1].resolve('null');
   await assert.rejects(failed,/未返回可用/);
   assert.equal(cards.get(extra.id).back,'');
   const later=cards.enrichWord(extra.id);
+  await new Promise(resolve=>setImmediate(resolve));
   requests[2].resolve(answer('cultures','实验中的培养物'));
   assert.equal((await later).back,'实验中的培养物');
 });
