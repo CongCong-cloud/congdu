@@ -1,5 +1,5 @@
 export type Paper={id:string;hash:string;title:string;filename:string;pages:number;created:string;last_opened:string|null;page:number;favorite:number;tags:string;parser:string;error:string;note_count?:number;duplicate?:boolean;source_type?:string;metadata?:string;collection_ids?:string[]};
-export type Collection={id:string;name:string;count:number;sort:number};
+export type Collection={id:string;name:string;count:number;sort:number;parent_id?:string|null};
 export type ReadingSource={blockId:string;page:number;start:number;end:number;offset:number};
 export type SourceAnchor={blockId:string;page:number;start:number;end:number;textHash:string};
 export type Block={id:string;doc_id?:string;page:number;kind:string;text:string;bbox:number[];position?:number;caption?:string;corrected?:boolean;repeat?:boolean;fontSize?:number;firstIndent?:number;sourceRanges?:ReadingSource[]};

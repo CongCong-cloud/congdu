@@ -113,7 +113,10 @@ export async function saveZoteroImport(library,draft,input){
         for(const name of paths){
           if(!collections.has(name)){
             const id=randomUUID();
-            library.db.run('INSERT INTO collections(id,name,sort,created) VALUES(?,?,0,?)',[id,name,new Date().toISOString()]);
+            const parts=name.split(' / ');
+            const parent=parts.length>2?collections.get(parts.slice(0,2).join(' / ')):null;
+            library.db.run('INSERT INTO collections(id,name,sort,created,parent_id) VALUES(?,?,0,?,?)',
+              [id,name,new Date().toISOString(),parent??null]);
             collections.set(name,id);
           }
           library.db.run('INSERT OR IGNORE INTO document_collections(doc_id,collection_id) VALUES(?,?)',[doc.id,collections.get(name)]);

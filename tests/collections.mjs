@@ -18,9 +18,9 @@ try{
   app=await _electron.launch({executablePath:process.env.PAPERDESK_TEST_EXECUTABLE||require('electron'),args:process.env.PAPERDESK_TEST_EXECUTABLE?[]:[root],env:launchEnv(data),timeout:40000});
   const page=await app.firstWindow();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  page.on('dialog',dialog=>dialog.accept());
+  page.on('dialog',dialog=>{errors.push(`意外弹窗：${dialog.message()}`);void dialog.dismiss();});
   await page.getByRole('button',{name:'打开阅读示例',exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector('.reader-bottom')?.textContent?.includes('43 个内容块'),null,{timeout:30000});
+  await page.locator('.pdf-sheet > canvas').first().waitFor({timeout:30000});
   await page.getByRole('button',{name:'返回文献库',exact:true}).click();
   await page.locator('.paper-row').first().waitFor({timeout:10000});
 
@@ -61,7 +61,8 @@ try{
   // 删除分区
   await page.locator('.collection-chip').filter({hasText:'方法学'}).click();
   await page.getByRole('button',{name:'删除分区 方法学'}).click();
-  await page.waitForTimeout(500);
+  await page.getByRole('button',{name:'删除分区',exact:true}).click();
+  await page.getByRole('tab',{name:/方法学/}).waitFor({state:'detached'});
   assert.equal(await page.locator('.collection-chip').filter({hasText:'方法学'}).count(),0,'分区已删除');
   assert.equal(await page.locator('.paper-row').count(),1,'删除分区不影响文献本身');
 

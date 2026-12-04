@@ -42,7 +42,8 @@ export class Library {
       CREATE TABLE IF NOT EXISTS corrected_pages(doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,page INTEGER NOT NULL,PRIMARY KEY(doc_id,page));
       CREATE TABLE IF NOT EXISTS translations(cache_key TEXT PRIMARY KEY,doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,text TEXT NOT NULL,created TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort INTEGER NOT NULL DEFAULT 0,created TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort INTEGER NOT NULL DEFAULT 0,created TEXT NOT NULL,
+        parent_id TEXT REFERENCES collections(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS document_collections(doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,PRIMARY KEY(doc_id,collection_id));
       CREATE TABLE IF NOT EXISTS vocab(id TEXT PRIMARY KEY,doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,block_id TEXT,page INTEGER NOT NULL,word TEXT NOT NULL,sentence TEXT NOT NULL DEFAULT '',meaning TEXT NOT NULL DEFAULT '',created TEXT NOT NULL);
       PRAGMA user_version=1;`);
@@ -58,6 +59,18 @@ export class Library {
     if(!docColumns.includes('highlights'))db.run("ALTER TABLE documents ADD COLUMN highlights TEXT NOT NULL DEFAULT ''");
     if(!docColumns.includes('source_type'))db.run("ALTER TABLE documents ADD COLUMN source_type TEXT NOT NULL DEFAULT 'pdf'");
     if(!docColumns.includes('metadata'))db.run("ALTER TABLE documents ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'");
+    if(!db.exec('PRAGMA table_info(collections)')[0]?.values.some(row=>row[1]==='parent_id')){
+      db.run('ALTER TABLE collections ADD COLUMN parent_id TEXT REFERENCES collections(id) ON DELETE CASCADE');
+      const known=new Map(this.all('SELECT id,name FROM collections').map(row=>[row.name,row.id]));
+      for(const [name,id] of known){
+        const parts=name.split(' / ');
+        if(parts[0]!=='Zotero'||parts.length<3)continue;
+        const parent=known.get(parts.slice(0,2).join(' / '));
+        if(parent)db.run('UPDATE collections SET parent_id=? WHERE id=?',[parent,id]);
+      }
+    }
+    db.run('CREATE INDEX IF NOT EXISTS collections_parent ON collections(parent_id)');
+    db.run('CREATE INDEX IF NOT EXISTS document_collections_by_folder ON document_collections(collection_id,doc_id)');
     this.flush();
   }
   all(sql,args=[]){const s=this.db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
@@ -68,21 +81,29 @@ export class Library {
       (SELECT group_concat(c.collection_id) FROM document_collections c WHERE c.doc_id=d.id) AS collection_ids
       FROM documents d ORDER BY COALESCE(last_opened,created) DESC`).map(row=>({...row,collection_ids:row.collection_ids?String(row.collection_ids).split(','):[]}));}
   // 自定义分区（一篇文献可以同时属于多个分区）
-  collections(){return this.all('SELECT c.*,(SELECT COUNT(*) FROM document_collections dc WHERE dc.collection_id=c.id) AS count FROM collections c ORDER BY sort,name');}
-  addCollection(name,sort){
+  collections(){return this.all(`SELECT c.*,
+    (SELECT COUNT(DISTINCT dc.doc_id) FROM document_collections dc JOIN collections member ON member.id=dc.collection_id
+      WHERE member.id=c.id OR member.parent_id=c.id) AS count
+    FROM collections c ORDER BY c.sort,c.name`);}
+  addCollection(name,sort,parentId=null){
     const title=String(name??'').replace(/\s+/g,' ').trim().slice(0,40);
     if(!title)throw new Error('请填写分区名称。');
-    if(this.one('SELECT id FROM collections WHERE name=?',[title]))throw new Error('已经有同名分区了。');
-    const row={id:`col_${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`,name:title,sort:Number.isFinite(sort)?sort:0,created:now()};
-    this.db.run('INSERT INTO collections(id,name,sort,created) VALUES(?,?,?,?)',[row.id,row.name,row.sort,row.created]);
+    if(parentId){
+      const parent=this.one('SELECT parent_id FROM collections WHERE id=?',[parentId]);
+      if(!parent||parent.parent_id)throw new Error('二级目录只能建在一级分区下。');
+    }
+    if(this.one('SELECT id FROM collections WHERE name=? AND parent_id IS ?',[title,parentId]))throw new Error('该层已存在同名分区。');
+    const row={id:`col_${id()}`,name:title,sort:Number.isFinite(sort)?sort:0,created:now(),parent_id:parentId};
+    this.db.run('INSERT INTO collections(id,name,sort,created,parent_id) VALUES(?,?,?,?,?)',[row.id,row.name,row.sort,row.created,row.parent_id]);
     this.flush();
     return row;
   }
   renameCollection(id,name){
     const title=String(name??'').replace(/\s+/g,' ').trim().slice(0,40);
     if(!title)throw new Error('请填写分区名称。');
-    if(!this.one('SELECT id FROM collections WHERE id=?',[id]))throw new Error('分区不存在。');
-    if(this.one('SELECT id FROM collections WHERE name=? AND id<>?',[title,id]))throw new Error('已经有同名分区了。');
+    const row=this.one('SELECT parent_id FROM collections WHERE id=?',[id]);
+    if(!row)throw new Error('分区不存在。');
+    if(this.one('SELECT id FROM collections WHERE name=? AND id<>? AND parent_id IS ?',[title,id,row.parent_id]))throw new Error('该层已存在同名分区。');
     this.db.run('UPDATE collections SET name=? WHERE id=?',[title,id]);
     this.flush();
     return {ok:true};
@@ -95,6 +116,18 @@ export class Library {
     else this.db.run('DELETE FROM document_collections WHERE doc_id=? AND collection_id=?',[docId,collectionId]);
     this.flush();
     return {ok:true};
+  }
+  addDocumentsToCollection(documentIds,collectionId){
+    if(!Array.isArray(documentIds)||!documentIds.length||documentIds.length>10000)throw Error('请选中 1 至 10000 篇文献。');
+    if(!this.one('SELECT id FROM collections WHERE id=?',[collectionId]))throw Error('分区不存在。');
+    const selected=[...new Set(documentIds)];
+    return this.transaction(()=>{
+      for(const docId of selected)this.get(docId);
+      const statement=this.db.prepare('INSERT OR IGNORE INTO document_collections(doc_id,collection_id) VALUES(?,?)');
+      try{for(const docId of selected)statement.run([docId,collectionId]);}
+      finally{statement.free();}
+      return {count:selected.length};
+    });
   }
   get(docId){const d=this.one('SELECT * FROM documents WHERE id=?',[docId]);if(!d)throw new Error('文献不存在，可能已经被移除。');return d;}
   file(docId){const d=this.get(docId);return path.join(this.root,'files',d.hash+'.pdf');}

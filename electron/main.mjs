@@ -169,7 +169,7 @@ function registerHandlers(){
   handle('library:figure-save',(id,dataUrl)=>library.saveFigure(boundedString(id),dataUrl));
   handle('library:figure',(id,name)=>library.readFigure(boundedString(id),boundedString(name,80)));
   handle('library:update',(id,patch)=>library.update(boundedString(id),patch??{}));
-  handle('library:remove',async(id)=>{boundedString(id);const d=library.get(id);const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消','移除文献'],defaultId:0,cancelId:0,message:`移除“${d.title}”？`,detail:'此应用中的副本、笔记和译文缓存将被删除。原始文件不受影响。'});if(result.response!==1)return false;translator?.cancelAll();client.cancelAll();library.remove(id);return true;});
+  handle('library:remove',id=>{boundedString(id);translator?.cancelAll();client.cancelAll();library.remove(id);return true;});
   handle('parser:reparse-confirm',async id=>{const d=library.get(boundedString(id));const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消','重新解析'],defaultId:0,cancelId:0,message:`重新解析“${d.title}”？`,detail:'会重新提取段落与插图，并按原页、引文和位置重新定位已有标记。无法可靠匹配的标记可在“标记核对”中重新关联。重新解析会覆盖本篇的手动页面纠错。'});return result.response===1;});
   handle('notes:list',id=>library.notes(boundedString(id)));
   handle('notes:list-all',()=>library.allNotes());
@@ -177,10 +177,15 @@ function registerHandlers(){
   handle('notes:save-answer-excerpt',input=>library.saveAnswerExcerpt({docId:input?.docId?boundedString(input.docId):undefined,conversationId:input?.conversationId?boundedString(input.conversationId):undefined,turnId:boundedString(input?.turnId),quote:input?.quote,page:input?.page}));
   handle('notes:delete',id=>library.deleteNote(boundedString(id)));
   handle('collections:list',()=>library.collections());
-  handle('collections:add',input=>library.addCollection(boundedString(input?.name,40),Number(input?.sort)||0));
+  handle('collections:add',input=>library.addCollection(boundedString(input?.name,40),Number(input?.sort)||0,
+    input?.parent_id==null?null:boundedString(input.parent_id)));
   handle('collections:rename',input=>library.renameCollection(boundedString(input?.id),boundedString(input?.name,40)));
   handle('collections:remove',id=>library.removeCollection(boundedString(id)));
   handle('collections:set',input=>library.setDocumentCollection(boundedString(input?.doc_id),boundedString(input?.collection_id),!!input?.member));
+  handle('collections:batch-add',input=>{
+    if(!Array.isArray(input?.document_ids)||input.document_ids.length>10000)throw Error('文献选择格式无效。');
+    return library.addDocumentsToCollection(input.document_ids.map(id=>boundedString(id)),boundedString(input.collection_id));
+  });
   handle('notes:export',async(id)=>{const d=library.get(boundedString(id));const result=await dialog.showSaveDialog(win,{defaultPath:d.title.replace(/[<>:"/\\|?*]/g,'_')+'-笔记.md',filters:[{name:'Markdown',extensions:['md']}]});if(result.canceled)return false;fs.writeFileSync(result.filePath,library.exportMarkdown(id),'utf8');return true;});
   handle('models:settings',()=>settingsPayload());
   handle('models:save-settings',input=>{

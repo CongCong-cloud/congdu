@@ -106,9 +106,31 @@ test('Zotero preview classifies local PDFs and retains nested collection members
   assert.deepEqual(draft.entries.map(row=>row.state),['new','missing']);
   assert.deepEqual(await saveZoteroImport(library,draft,{token:draft.token,ids:['2']}),{added:1,duplicates:0,errors:[]});
   assert.deepEqual(library.collections().map(row=>row.name),['Zotero / Parent','Zotero / Parent / Child']);
+  assert.equal(library.collections()[1].parent_id,library.collections()[0].id);
   assert.equal(library.list()[0].collection_ids.length,2);
   const repeated=await readZoteroImport(directory,new Set(library.list().map(row=>row.hash)));
   assert.equal(repeated.entries[0].state,'existing');
   assert.equal((await saveZoteroImport(library,repeated,{token:repeated.token,ids:['2']})).duplicates,1);
+  assert.equal(library.list().length,1);
+});
+
+test('batch folder assignment is atomic and the root counts each document once',async t=>{
+  const library=await fixture(t);
+  const other=path.join(library.root,'other.pdf');
+  fs.writeFileSync(other,Buffer.concat([fs.readFileSync(sample),Buffer.from('\n% second fixture\n')]));
+  const docs=[library.importFile(sample),library.importFile(other)];
+  const top=library.addCollection('论文',0),child=library.addCollection('方法',0,top.id);
+  assert.throws(()=>library.addCollection('第三层',0,child.id),/二级目录/);
+  assert.throws(()=>library.addCollection('方法',0,top.id),/同名/);
+  assert.throws(()=>library.addDocumentsToCollection([docs[0].id,'missing'],child.id),/文献不存在/);
+  assert.equal(library.collections().find(row=>row.id===child.id).count,0);
+  const ids=docs.map(doc=>doc.id);
+  assert.deepEqual(library.addDocumentsToCollection(ids,child.id),{count:2});
+  library.addDocumentsToCollection([ids[0]],top.id);
+  assert.equal(library.collections().find(row=>row.id===top.id).count,2);
+  library.remove(ids[0]);
+  assert.equal(library.collections().find(row=>row.id===child.id).count,1);
+  library.removeCollection(top.id);
+  assert.equal(library.collections().length,0);
   assert.equal(library.list().length,1);
 });

@@ -10,6 +10,7 @@ import {Study,StudyCardEditor,type StudyDraft,type StudySelection,type StudySour
 import {waitForStudyQuote} from './study-location';
 import {StudyChapter} from './StudyChapter';
 import {AppearanceButton,useAppearance} from './Appearance';
+import {BatchFolderBar,LibraryFolders,folderName,inFolder,usePaperSelection,type LibraryFolder} from './LibraryFolders';
 import {ZoteroImport,type ZoteroDraft} from './ZoteroImport';
 import {Updates} from './Updates';
 import {loadPdf} from './pdf';
@@ -106,7 +107,11 @@ function SettingsDialog({close,notify,onSaved}:{close:()=>void;notify:(message:s
 
 export default function App(){
   const appearance=useAppearance();
-  const [papers,setPapers]=useState<Paper[]>([]),[appVersion,setAppVersion]=useState(''),[collections,setCollections]=useState<Collection[]>([]),[collectionFilter,setCollectionFilter]=useState('all'),[assignFor,setAssignFor]=useState<string|null>(null),[newCollection,setNewCollection]=useState(''),[creatingCollection,setCreatingCollection]=useState(false),[active,setActive]=useState<Paper|null>(null),[pdf,setPdf]=useState<PDFDocumentProxy|null>(null),[blocks,setBlocks]=useState<Block[]>([]),[notes,setNotes]=useState<Note[]>([]);
+  const paperSelection=usePaperSelection();
+  const [batchBusy,setBatchBusy]=useState(false);
+  const [removingPapers,setRemovingPapers]=useState(new Set<string>());
+  const paperRemovals=useRef(new Set<string>());
+  const [papers,setPapers]=useState<Paper[]>([]),[appVersion,setAppVersion]=useState(''),[collections,setCollections]=useState<Collection[]>([]),[collectionFilter,setCollectionFilter]=useState('all'),[assignFor,setAssignFor]=useState<string|null>(null),[active,setActive]=useState<Paper|null>(null),[pdf,setPdf]=useState<PDFDocumentProxy|null>(null),[blocks,setBlocks]=useState<Block[]>([]),[notes,setNotes]=useState<Note[]>([]);
   const [deviceSyncOpen,setDeviceSyncOpen]=useState(false);
   const [view,setView]=useState<'library'|'research'|'notes'|'study'>('library'),[page,setPage]=useState(1),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'pdf'|'reflow'>('pdf'),[tab,setTab]=useState<Tab>('translate'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[captureInfo,setCaptureInfo]=useState<Paper|null>(null),[connectorOpen,setConnectorOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[settings,setSettings]=useState<Settings|null>(null),[rightOpen,setRightOpen]=useState(true);
   const [studyDraft,setStudyDraft]=useState<StudyDraft|null>(null),[studySaving,setStudySaving]=useState(false);
@@ -832,24 +837,57 @@ export default function App(){
     }catch(e){notify(errorText(e),true);}
   }
   async function favorite(paper:Paper){try{const updated=await api<Paper>('update',paper.id,{favorite:!paper.favorite});if(active?.id===paper.id)setActive(updated);await refresh();}catch(e){notify(errorText(e),true);}}
-  async function remove(paper:Paper){try{if(await api('remove',paper.id)){if(active?.id===paper.id)home();await refresh();notify('已从聪读移除文献');}}catch(e){notify(errorText(e),true);}}
+  async function remove(paper:Paper){
+    if(paperRemovals.current.has(paper.id))return;
+    paperRemovals.current.add(paper.id);setRemovingPapers(new Set(paperRemovals.current));
+    try{
+      if(await api('remove',paper.id)){
+        if(active?.id===paper.id)home();
+        paperSelection.toggle(paper.id,false);
+        setPapers(items=>items.filter(item=>item.id!==paper.id));
+        await loadCollections();
+        notify('已从聪读移除文献');
+      }
+    }catch(e){notify(errorText(e),true);await refresh().catch(()=>{});}
+    finally{paperRemovals.current.delete(paper.id);setRemovingPapers(new Set(paperRemovals.current));}
+  }
   function home(){setReadingAskError('');setCorrection(null);setReviewOpen(false);setBinding(null);saveReadingPosition();setPick(null);setPickMenu(null);++openGeneration.current;stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setBusy('');setActive(null);activeRef.current=null;pdfRef.current?.destroy();pdfRef.current=null;setPdf(null);refresh();}
   async function enhance(){if(!active)return;stopReflow();if(!parserReady){notify('增强解析尚未配置。请按随附说明安装 Docling，并设置 Python 路径。',true);return;}const docId=active.id;setBusy('增强解析中，首次使用可能需要下载模型…');try{await api('enhance',docId);if(activeRef.current===docId){setBlocks(await api<Block[]>('blocks',docId));setSelected(null);setQuote('');setTranslations({});const list=await refresh();setActive(list.find(p=>p.id===docId)??active);}notify('增强解析已完成，原有笔记保留原文和页码');}catch(e){notify(errorText(e),true);}finally{setBusy('');}}
   async function loadCollections(){
     try{const list=await api<Collection[]>('collectionsList');setCollections(Array.isArray(list)?list:[]);}catch{}
   }
-  async function createCollection(name:string){
-    if(!name.trim())return;
-    try{await api('createCollection',{name});setNewCollection('');await loadCollections();await refresh();notify('分区已创建');}catch(e){notify(errorText(e),true);}
+  async function createCollection(name:string,parent?:string){
+    try{
+      const folder=await api<LibraryFolder>('createCollection',{name,parent_id:parent});
+      await loadCollections();notify(parent?'二级目录已创建':'分区已创建');
+      return folder;
+    }catch(e){notify(errorText(e),true);return null;}
   }
   async function toggleCollection(docId:string,collectionId:string,member:boolean){
     try{await api('setCollection',{doc_id:docId,collection_id:collectionId,member});await loadCollections();await refresh();}catch(e){notify(errorText(e),true);}
   }
-  async function removeCollection(id:string,name:string){
-    if(!window.confirm(`删除分区「${name}」？文献本身不会被删除。`))return;
-    try{await api('removeCollection',id);if(collectionFilter===id)setCollectionFilter('all');await loadCollections();await refresh();notify('分区已删除');}catch(e){notify(errorText(e),true);}
+  async function removeCollection(id:string){
+    try{
+      const folder=collections.find(folder=>folder.id===id);
+      await api('removeCollection',id);
+      if(collectionFilter===id)setCollectionFilter(folder?.parent_id??'all');
+      await loadCollections();await refresh();notify('分区已删除，文献已保留');
+      return true;
+    }catch(e){notify(errorText(e),true);return false;}
   }
-  const visible=papers.filter(p=>(filter!=='favorite'||p.favorite)&&(collectionFilter==='all'||(collectionFilter==='none'?!p.collection_ids?.length:!!p.collection_ids?.includes(collectionFilter)))&&(p.title+' '+p.tags+' '+p.filename).toLowerCase().includes(search.toLowerCase())).slice(0,filter==='recent'?12:undefined);
+  const visible=papers.filter(p=>(filter!=='favorite'||p.favorite)&&inFolder(p,collectionFilter,collections)&&(p.title+' '+p.tags+' '+p.filename).toLowerCase().includes(search.toLowerCase())).slice(0,filter==='recent'?12:undefined);
+  const visibleIds=visible.map(paper=>paper.id);
+  const pickedIds=visibleIds.filter(id=>paperSelection.picked.has(id));
+  async function addSelectedToCollection(collectionId:string){
+    if(!pickedIds.length||batchBusy)return;
+    setBatchBusy(true);
+    try{
+      const {count}=await api<{count:number}>('addToCollection',{document_ids:pickedIds,collection_id:collectionId});
+      await loadCollections();await refresh();paperSelection.cancel();
+      notify(`已将 ${count} 篇文献加入分区`);
+    }catch(e){notify(errorText(e),true);}
+    finally{setBatchBusy(false);}
+  }
   const currentBlocks=blocks.filter(b=>b.page===page);
   // 解析时粘在一起的超长段落按句子边界拆开，用于阅读与翻译。
   const readingBlocks=useMemo(()=>splitLongBlocks(blocks),[blocks]);
@@ -902,21 +940,14 @@ export default function App(){
         <section className="library-content">
           <div className="library-heading"><div><h1>{filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'}</h1><p className="muted">{papers.length?`${papers.length} 篇文献，随时接着读。`:'从导入第一篇论文开始，建立你的阅读空间。'}</p></div>
             <div className="study-header-actions"><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
-          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、文件名或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><span className="document-count">{visible.length} 篇文献</span></div>
-          <div className="collection-bar" role="tablist" aria-label="文献分区">
-            <button type="button" role="tab" aria-selected={collectionFilter==='all'} className={`collection-chip${collectionFilter==='all'?' active':''}`} onClick={()=>setCollectionFilter('all')}>全部<span>{papers.length}</span></button>
-            <button type="button" role="tab" aria-selected={collectionFilter==='none'} className={`collection-chip${collectionFilter==='none'?' active':''}`} onClick={()=>setCollectionFilter('none')}>未分区</button>
-            {collections.map(c=><span className="collection-chip-wrap" key={c.id}>
-              <button type="button" role="tab" aria-selected={collectionFilter===c.id} className={`collection-chip${collectionFilter===c.id?' active':''}`} onClick={()=>setCollectionFilter(c.id)}>{c.name}<span>{c.count??0}</span></button>
-              {collectionFilter===c.id&&<button type="button" className="icon-button collection-remove" aria-label={`删除分区 ${c.name}`} onClick={()=>removeCollection(c.id,c.name)}><X size={12}/></button>}
-            </span>)}
-            {creatingCollection
-              ?<form className="collection-new" onSubmit={e=>{e.preventDefault();createCollection(newCollection.trim()).then(()=>setCreatingCollection(false));}}>
-                 <input aria-label="分区名称" autoFocus value={newCollection} maxLength={40} onChange={e=>setNewCollection(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){setCreatingCollection(false);setNewCollection('');}}} placeholder="分区名称，回车创建"/>
-               </form>
-              :<button type="button" className="collection-chip ghost" onClick={()=>setCreatingCollection(true)}><Plus size={13}/>新建分区</button>}
-          </div>
-          {!visible.length?<div className="empty-library"><div className="paper-illustration"><div className="paper-back"/><div className="paper-front"><span/><strong/><i/><i/><i/><div/><i/><i/></div><span className="illustration-bookmark"><BookMarked size={23}/></span></div><h2>{search?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':'为下一次发现，留一张书桌'}</h2><p>{search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div>:<div className="paper-table"><div className="table-heading"><span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{visible.map(p=><article className="paper-row" key={p.id}><button className="paper-open" onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>{setAssignFor(null);setCreatingCollection(true);}}>＋ 新建分区</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" onClick={()=>remove(p)}><Trash2 size={16}/></button></div></article>)}</div>}
+          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、文件名或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><div className="study-header-actions"><span className="document-count">{visible.length} 篇文献</span>{!paperSelection.selecting&&<button className="button secondary small" disabled={!visible.length} onClick={paperSelection.start}>批量分区</button>}</div></div>
+          <LibraryFolders folders={collections} selected={collectionFilter} total={papers.length}
+            onSelect={id=>{setCollectionFilter(id);paperSelection.cancel();}} onCreate={createCollection} onRemove={removeCollection}/>
+          {paperSelection.selecting&&<BatchFolderBar folders={collections} ids={visibleIds} selectedCount={pickedIds.length}
+            allSelected={visibleIds.length>0&&pickedIds.length===visibleIds.length} busy={batchBusy}
+            onAll={value=>paperSelection.toggleVisible(visibleIds,value)} onCancel={paperSelection.cancel}
+            onApply={id=>void addSelectedToCollection(id)}/>}
+          {!visible.length?<div className="empty-library"><div className="paper-illustration"><div className="paper-back"/><div className="paper-front"><span/><strong/><i/><i/><i/><div/><i/><i/></div><span className="illustration-bookmark"><BookMarked size={23}/></span></div><h2>{search?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':collectionFilter!=='all'?'此分区暂无文献':'为下一次发现，留一张书桌'}</h2><p>{search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div>:<div className={`paper-table${paperSelection.selecting?" is-selecting":""}`}><div className="table-heading">{paperSelection.selecting&&<span aria-hidden="true"/>}<span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{visible.map(p=><article className={`paper-row${paperSelection.picked.has(p.id)?" paper-picked":""}`} key={p.id}>{paperSelection.selecting&&<label className="paper-selection"><input type="checkbox" aria-label={`选择文献：${p.title}`} disabled={batchBusy} checked={paperSelection.picked.has(p.id)} onChange={event=>paperSelection.toggle(p.id,event.target.checked)}/></label>}<button className="paper-open" onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.parent_id?`${collections.find(parent=>parent.id===c.parent_id)?.name??""} / ${folderName(c,collections)}`:c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>setAssignFor(null)}>关闭</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" title="从聪读移除文献" disabled={batchBusy||removingPapers.has(p.id)} onClick={()=>void remove(p)}><Trash2 size={16}/></button></div></article>)}</div>}
           <div className="library-footer"><ShieldCheck size={15}/><span>PDF、笔记与译文缓存保存在本地。使用模型时，文本只发送至你配置的服务。</span></div>
         </section>
       </>):active.source_type&&active.source_type!=='pdf'?<CaptureDetails paper={active} home={home} notify={notify}/>:(<>

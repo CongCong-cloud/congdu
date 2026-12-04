@@ -6,5 +6,6 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import './style.css';
 import './appearance.css';
 import './polish.css';
+import './library-folders.css';
 initializeAppearance();
 createRoot(document.getElementById('root')!).render(<App/>);
