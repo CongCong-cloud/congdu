@@ -97,6 +97,8 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
   const ready=[...dueReviews,...newCards.slice(0,Math.max(0,newLimit-learnedToday))];
   const retryCount=visible.filter(card=>card.retry_at&&Date.parse(card.retry_at)>time).length;
   const overdue=dueReviews.filter(card=>Date.parse(card.due_at)<startOfDay).length;
+  const summary=[['今日到期',dueReviews.length-overdue],['逾期',overdue],['待学新卡',newCards.length],
+    ['稍后再练',retryCount],['已复习',seenToday]] as const;
   const forecast=Array.from({length:7},(_,index)=>{
     const start=new Date(today.getFullYear(),today.getMonth(),today.getDate()+index+1);
     const end=new Date(today.getFullYear(),today.getMonth(),today.getDate()+index+2);
@@ -202,14 +204,14 @@ export function Study({onOpenSource,notify}:{onOpenSource:(docId:string,page:num
             <button className="button primary" disabled={ready.length===0} onClick={startBatch}><RotateCcw size={16}/>开始复习</button></div>}</div>
       {!reviewing&&<section className="library-note-card study-daily" aria-label="今日复习计划">
         <h2>今日复习</h2>
-        <p>到期 {dueReviews.length} · 逾期 {overdue} · 待学 {newCards.length} · 今日再练 {retryCount} · 今日已练 {seenToday}</p>
+        <dl className="study-metrics">{summary.map(([label,total])=><div key={label}><dt>{label}</dt><dd>{total}</dd></div>)}</dl>
         <div className="study-limits">
           <label>每日新学上限<input aria-label="每日新学上限" type="number" min={0} max={500} value={newLimit}
             onChange={event=>{const value=limitValue(event.target.value,0);setNewLimit(value);saveLimit('congdu-study-new',value);}}/></label>
           <label>每批复习张数<input aria-label="每批复习张数" type="number" min={1} max={500} value={batchLimit}
             onChange={event=>{const value=limitValue(event.target.value,1);setBatchLimit(value);saveLimit('congdu-study-batch',value);}}/></label>
         </div>
-        <details><summary>未来 7 天到期量</summary><ul className="study-forecast">{forecast.map(day=><li key={day.label}>{day.label} · {day.count} 张</li>)}</ul></details>
+        <details><summary>未来 7 天到期量</summary><ul className="study-forecast">{forecast.map(day=><li key={day.label}><span>{day.label}</span><strong>{day.count} 张</strong></li>)}</ul></details>
       </section>}
       {!reviewing&&<div className="study-import-tools">
         <div className="study-filters segmented" aria-label="卡片类型">{(['all','word','concept'] as const).map(kind=><button

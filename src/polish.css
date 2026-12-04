@@ -1,0 +1,124 @@
+:root[data-appearance] .sidebar {
+  width: 220px;
+  padding: 25px 14px 16px;
+  background: #1e2444;
+  overflow-y: auto;
+}
+:root[data-appearance="eye"] .sidebar { background: #26352c; }
+:root[data-appearance] .sidebar :is(.nav-item,.local-indicator,.version,.brand small) { color: #bdc4e1; }
+:root[data-appearance="eye"] .sidebar :is(.nav-item,.local-indicator,.version,.brand small) { color: #cbd5c2; }
+:root[data-appearance] .sidebar .nav-item {
+  min-height: 36px;
+  margin: 2px 0;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+:root[data-appearance] .sidebar .nav-item:is(.active,[aria-pressed=true],:hover) {
+  color: #faf8ff;
+  background: #323a67;
+  border-color: #404a77;
+}
+:root[data-appearance="eye"] .sidebar .nav-item:is(.active,[aria-pressed=true],:hover) {
+  color: #f7f6ec;
+  background: #394b3c;
+  border-color: #536858;
+}
+:root[data-appearance="eye"] .sidebar .nav-item.active svg { color: #d1e1c3; }
+:root[data-appearance] .sidebar .settings-nav { margin-top: 13px; }
+:root[data-appearance] .sidebar .sidebar-divider { margin: 18px 10px; }
+:root[data-appearance="eye"] .sidebar-divider { background: #465846; }
+:root[data-appearance] .brand { margin-bottom: 24px; letter-spacing: .06em; }
+:root[data-appearance] .import-button {
+  border-radius: 9px;
+  margin-bottom: 20px;
+  background: var(--choice);
+  color: var(--accent);
+  border-color: transparent;
+}
+:root[data-appearance] .import-button:hover:not(:disabled) { background: var(--surface); color: var(--accent); }
+:root[data-appearance] .library-top { height: 48px; padding-inline: clamp(16px,3vw,40px); }
+:root[data-appearance] .library-content { padding: 32px clamp(20px,4vw,58px) 23px; }
+:root[data-appearance] .library-heading { margin-bottom: 4px; }
+:root[data-appearance] .library-heading h1 { font-size: clamp(27px,3vw,36px); letter-spacing: -.025em; font-weight: 680; }
+:root[data-appearance] .library-heading .muted { margin-top: 7px; }
+:root[data-appearance] .library-controls { margin: 22px 0 16px; }
+:root[data-appearance] .search-field { min-height: 42px; border-radius: 9px; }
+:root[data-appearance] .collection-bar { gap: 7px; margin-bottom: 18px; }
+:root[data-appearance] .collection-chip { border-radius: 8px; border-color: var(--border); }
+:root[data-appearance] .paper-table { border-radius: 12px; box-shadow: var(--shadow); }
+:root[data-appearance] .table-heading { color: var(--secondary-text); font-weight: 650; }
+:root[data-appearance] .paper-row { border-color: var(--border); }
+:root[data-appearance] .paper-row:hover { background: var(--subtle); }
+:root[data-appearance] .paper-open strong { line-height: 1.45; }
+:root[data-appearance] .document-cover { border-radius: 8px; color: var(--accent); }
+:root[data-appearance] .paper-progress > div { background: var(--choice); }
+:root[data-appearance] .paper-progress i { background: var(--accent); }
+:root[data-appearance] .reader-top { min-height: 48px; padding-inline: 10px; gap: 8px; }
+:root[data-appearance] .reader-top .reader-title { min-width: 0; }
+:root[data-appearance] .reader-top .appearance-toggle { min-width: 34px; height: 32px; }
+:root[data-appearance] .tools-panel .tool-tabs button.active::after { background: var(--accent); }
+:root[data-appearance] :is(.tool-content,.reading-tools-dialog,.plan-welcome) { color: var(--text); background: var(--surface); }
+:root[data-appearance] .reflow-document {
+  margin-inline: auto;
+  max-width: min(100%,54em);
+  padding-inline: clamp(18px,3.6vw,46px);
+  box-shadow: var(--shadow);
+}
+:root[data-appearance] .reflow-document .reflow-block:hover { background: var(--subtle); }
+:root[data-appearance] .reflow-document .reflow-block.selected { background: var(--choice); border-color: var(--border); }
+:root[data-appearance] .reflow-block .inline-translation {
+  color: var(--text);
+  border: 0;
+  border-left: 2px solid var(--border);
+  border-radius: 0 6px 6px 0;
+  padding: 8px 12px;
+}
+:root[data-appearance] .reader-toolbar :where(button,input), :root[data-appearance] .reader-bottom { border-color: var(--border); }
+:root[data-appearance] .study-review-card { width: 100%; max-width: 920px; padding: clamp(18px,3.4vw,34px); }
+:root[data-appearance] .study-review-card h2 { font-size: clamp(23px,3vw,31px); overflow-wrap: anywhere; }
+:root[data-appearance] .study-daily { max-width: 920px; }
+:root[data-appearance] .study-library > .library-heading { margin-bottom: 19px; }
+:root[data-appearance] .library-note-list .library-note-card { border-radius: 10px; }
+:root[data-appearance] .settings-dialog { border: 1px solid var(--border); border-radius: 15px; }
+:root[data-appearance] :is(.research-chat,.research-discovery,.capture-card,.capture-dialog,.jcr-panel) {
+  background: var(--surface);
+  border-color: var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+:root[data-appearance] :is(.research-composer,.research-job,.research-source,.research-user-message,.library-note-card blockquote) {
+  background: var(--subtle);
+  border-color: var(--border);
+  color: var(--text);
+}
+:root[data-appearance] :is(.research-search-tabs,.research-count,.research-selected,.small-icon) {
+  background: var(--choice);
+  color: var(--accent);
+}
+:root[data-appearance] :is(.research-ask textarea,.research-composer textarea,.research-search input) {
+  background: transparent;
+  color: var(--text);
+}
+:root[data-appearance] .study-library { gap: 14px; }
+:root[data-appearance] .study-library .study-daily { margin-bottom: 0; }
+:root[data-appearance] :is(.tool-tabs button,.translation-placeholder,.empty-tool p) { color: var(--secondary-text); }
+:root[data-appearance] :is(.tool-tabs button.active,.reader-top .segmented button.active) {
+  color: var(--accent);
+}
+:root[data-appearance] .reader-top .segmented button.active { background: var(--surface); }
+:root[data-appearance="eye"] ::-webkit-scrollbar-thumb {
+  background: #aab99e;
+  background-clip: padding-box;
+}
+
+@media (max-width: 1050px) {
+  :root[data-appearance] .sidebar { width: 176px; padding-inline: 9px; }
+  :root[data-appearance] .reader-top { gap: 5px; }
+  :root[data-appearance] .reader-top button { padding-inline: 5px; }
+}
+@media (max-height: 710px) {
+  :root[data-appearance] .sidebar { padding-block: 15px 10px; }
+  :root[data-appearance] .brand { margin-bottom: 16px; }
+  :root[data-appearance] .sidebar-divider { margin-block: 9px; }
+}

@@ -1,7 +1,7 @@
 {
   "name": "congdu",
   "productName": "聪读",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
