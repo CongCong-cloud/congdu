@@ -29,7 +29,7 @@ const cardSchema=table=>`CREATE TABLE IF NOT EXISTS ${table}(
   created TEXT NOT NULL,due_at TEXT NOT NULL,retry_at TEXT,long_due_at TEXT,long_reviewed_at TEXT,
   half_life REAL NOT NULL DEFAULT 0,difficulty INTEGER NOT NULL DEFAULT 0,interval_days INTEGER NOT NULL DEFAULT 0,
   CHECK((doc_id IS NULL)<>(import_id IS NULL)),UNIQUE(doc_id,kind,term_key),UNIQUE(import_id,term_key))`;
-const cardQuery=`SELECT c.*,COALESCE(d.title,i.name) AS doc_title,
+const cardQuery=`SELECT c.*,(SELECT count(*) FROM study_reviews WHERE card_id=c.id AND grade='again') AS again_count,COALESCE(d.title,i.name) AS doc_title,
   COALESCE(c.first_synced_review_at,(SELECT min(reviewed_at) FROM study_reviews WHERE card_id=c.id)) AS first_reviewed_at FROM study_cards c
   LEFT JOIN documents d ON d.id=c.doc_id LEFT JOIN study_imports i ON i.id=c.import_id`;
 function readCard(card){
@@ -135,7 +135,7 @@ export class StudyCards{
     return readCard(card);
   }
   list(){
-    return this.library.all(`${cardQuery} ORDER BY c.due_at,c.created,c.import_id,c.source_line,c.id`)
+    return this.library.all(`${cardQuery} WHERE c.doc_id IS NULL OR c.doc_id NOT IN (SELECT doc_id FROM recycle_bin) ORDER BY c.due_at,c.created,c.import_id,c.source_line,c.id`)
       .map(card=>({...readCard(card),definition_pending:this.wordRequests.has(card.id)}));
   }
   scanImport(name,bytes){
@@ -252,7 +252,7 @@ export class StudyCards{
     return wireStudyCard({...card,last_attempt:reviewed?.attempt??null,last_review_at:reviewed?.reviewed_at??card.long_reviewed_at},source,history);
   }
   syncPage(after=''){
-    const rows=this.library.all(`${cardQuery} WHERE c.id>? AND (c.doc_id IS NULL OR d.source_type='pdf')
+    const rows=this.library.all(`${cardQuery} WHERE c.id>? AND (c.doc_id IS NULL OR c.doc_id NOT IN (SELECT doc_id FROM recycle_bin)) AND (c.doc_id IS NULL OR d.source_type='pdf')
       ORDER BY c.id LIMIT 13`,[text(after,160)]);
     const cards=rows.slice(0,12).flatMap(row=>{
       const source=row.doc_id?{doc_hash:this.library.get(row.doc_id).hash}:{

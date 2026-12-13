@@ -4,7 +4,7 @@ import type {Block} from './types';
 import {ImageSelection} from './ImageSelection';
 
 /** Keep the PDF's exact rows, superscripts and rules instead of guessing cells. */
-export function TableRegion({pdf,block,onOriginal,disabled=false}:{pdf:PDFDocumentProxy|null;block:Block;onOriginal:()=>void;disabled?:boolean}){
+export function TableRegion({pdf,block,onOriginal,disabled=false,equation=false}:{equation?:boolean;pdf:PDFDocumentProxy|null;block:Block;onOriginal:()=>void;disabled?:boolean}){
  const host=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
  const [visible,setVisible]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
@@ -25,12 +25,12 @@ export function TableRegion({pdf,block,onOriginal,disabled=false}:{pdf:PDFDocume
     const context=target.getContext('2d');if(!context)throw new Error('无法绘制表格');
     task=page.render({canvas:target,canvasContext:context,viewport,transform:[1,0,0,1,-x*viewport.width,-y*viewport.height]});
     await task.promise;
-   }catch(e){if(alive)setError('表格预览未加载，请查看原页。');}
+   }catch(e){if(alive)setError('局部预览未加载，请查看原页。');}
   };
   render();return()=>{alive=false;task?.cancel();};
  },[pdf,block.id,visible]);
  return <div ref={host} className="table-region">
-  <div className="table-region-top"><span>原版表格 · 保留行列和数值</span><button type="button" className="text-button" onClick={onOriginal}>查看原版第 {block.page} 页</button></div>
-  {error?<p role="alert">{error}</p>:<div className="table-region-scroll"><div className="ocr-surface"><canvas ref={canvas} role="img" aria-label={block.caption||'原版表格'}/><ImageSelection surface={canvas} docId={block.doc_id??''} disabled={disabled}/></div></div>}
+  <div className="table-region-top"><span>{equation?'原版公式 · 核对符号和上下标':'原版表格 · 保留行列和数值'}</span><button type="button" className="text-button" onClick={onOriginal}>查看原版第 {block.page} 页</button></div>
+  {error?<p role="alert">{error}</p>:<div className="table-region-scroll"><div className="ocr-surface"><canvas ref={canvas} role="img" aria-label={equation?'原版公式':block.caption||'原版表格'}/><ImageSelection surface={canvas} docId={block.doc_id??''} disabled={disabled}/></div></div>}
  </div>;
 }

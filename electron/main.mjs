@@ -1,3 +1,11 @@
+import {filterRows,annotationsMarkdown} from './annotation-export.mjs';
+import {initLog,logRows,recordPage} from './reading-log.mjs';
+import {initRevisions,revision,overrides,lookup} from './revisions.mjs';
+import {cachedBlocks,searchBatch} from './search-batch.mjs';
+import {fetchCatalog,citationLinks,termReview} from './catalog-actions.mjs';
+import {backupLibrary,restoreCopy} from './library-backup.mjs';
+import {prompts,questions as defaultEvidenceColumns} from './evidence-core.mjs';
+import {normalizeTerms} from './terms.mjs';
 import {ConnectorServer} from './connector-server.mjs';
 import {DeviceSyncServer} from './device-sync.mjs';
 import {captureUrl} from './connector-store.mjs';
@@ -12,7 +20,7 @@ import {readZoteroImport,saveZoteroImport} from './zotero-import.mjs';
 import {createStudyDictionary} from './study-dictionary.mjs';
 import crypto from 'node:crypto';
 import {Library} from './library.mjs';
-import {ModelClient,normalizeSettings,validateSettings,cacheKey,retrieve} from './models.mjs';
+import {ModelClient,normalizeSettings,validateSettings,retrieve} from './models.mjs';
 import {analyzeDocument} from './highlights.mjs';
 import {ResearchService,collectAcrossLibrary} from './research.mjs';
 import {ReadingQAService} from './reading-qa.mjs';
@@ -61,6 +69,7 @@ function routeCongduLink(raw){
   else pendingLink=target;
   return true;
 }
+const translationConfig=()=>({...readConfig(),localTerms:library.setting('learningPrefs',{}).terms});
 const readConfig=()=>{const config=normalizeSettings(library.setting('model',{}));if(config.provider==='chatgpt')config.accountId=chatgpt?.status().activeId??'';return config;};
 // 密钥按「服务 + 地址」分别保存：切换服务只切换当前使用的那把，不会把别的服务踢掉。
 function readKeyMap(){
@@ -121,7 +130,110 @@ function registerHandlers(){
   handle('capture:details',id=>connector.store.details(boundedString(id)));
   handle('capture:open',url=>shell.openExternal(captureUrl(url)));
   handle('capture:download',async id=>{const attachment=connector.store.attachment(boundedString(id));const extension=path.extname(attachment.path);const name=(attachment.title||'附件').replace(/[<>:"/\\|?*]/g,'_').slice(0,150)+extension;const result=await dialog.showSaveDialog(win,{defaultPath:name});if(result.canceled)return false;fs.copyFileSync(attachment.path,result.filePath);return true;});
+  let backingUp=false;
+  handle('library:backup',async()=>{
+    if(backingUp)throw Error('已有备份正在进行');
+    backingUp=true;
+    try{
+      const choice=await dialog.showOpenDialog(win,{title:'选择文献库备份位置（包含回收站，文件未加密）',properties:['openDirectory','createDirectory']});
+      if(choice.canceled||!choice.filePaths.length)return null;
+      return await backupLibrary(library,choice.filePaths[0]);
+    }finally{backingUp=false;}
+  });
+  let preview=null;
+  handle('library:termReview',()=>termReview(library,translationConfig()));
+  handle('library:links',()=>citationLinks(library));
+  handle('library:preview',async id=>{
+    const paper=library.get(boundedString(id));
+    const result=await fetchCatalog(paper);
+    preview={...result,id,metadata:paper.metadata,token:crypto.randomUUID()};
+    return {...result,token:preview.token};
+  });
+  handle('library:apply',token=>{
+    if(!preview||preview.token!==token||library.get(preview.id).metadata!==preview.metadata||library.inTrash(preview.id))throw Error('文献信息已变化，请重新查询');
+    const metadata={...JSON.parse(preview.metadata||'{}'),...preview.fields};
+    library.db.run('UPDATE documents SET metadata=? WHERE id=?',[JSON.stringify(metadata),preview.id]);
+    library.flush();preview=null;return true;
+  });
+  let restoredPath='';
+  handle('library:openCopy',async()=>{
+    if(!restoredPath||!fs.existsSync(path.join(restoredPath,'library.sqlite')))throw Error('请先恢复副本。');
+    const child=spawn(process.execPath,app.isPackaged?[]:[root],{detached:true,stdio:'ignore',windowsHide:true,
+      env:{...process.env,CONGDU_DATA_DIR:restoredPath,CONGDU_RESTORED:'1',CONGDU_CONNECTOR_PORT:'0'}});
+    await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
+    child.unref();return true;
+  });
+  handle('library:restoreCopy',async()=>{
+    if(backingUp)throw Error('备份或恢复正在进行');
+    backingUp=true;
+    try{
+      const source=await dialog.showOpenDialog(win,{title:'选择自己创建的备份目录（含 manifest.json）',properties:['openDirectory']});
+      if(source.canceled)return null;
+      const dest=await dialog.showOpenDialog(win,{title:'选择恢复副本存放位置（将新建目录）',properties:['openDirectory','createDirectory']});
+      if(dest.canceled)return null;
+      const result=await restoreCopy(library,source.filePaths[0],dest.filePaths[0]);
+      restoredPath=result.target;
+      return result;
+    }finally{backingUp=false;}
+  });
+  handle('library:enrich',()=>library.enrichExisting());
+  handle('library:searchBatch',({ids,query})=>searchBatch(library,translationConfig(),ids,query));
+  handle('library:searchBlocks',id=>splitLongBlocks(library.blocks(boundedString(id))));
   handle('library:list',()=>library.list());
+  handle('learning:read',()=>library.setting('learningPrefs',{terms:[],threshold:3}));
+  handle('learning:write',(input,previous)=>{
+    if(previous&&JSON.stringify(previous)!==JSON.stringify(library.setting('learningPrefs',{terms:[],threshold:3})))throw Error('学习设置已同步更新，请重新打开后修改。');
+    library.setSetting('learningPrefs',{terms:normalizeTerms(input.terms),threshold:Math.min(10,Math.max(1,Math.floor(Number(input.threshold)||3)))});return true;
+  });
+  handle('evidence:ai',input=>client.completion(prompts(input),crypto.randomUUID(),'qa'));
+  handle('draft:read',id=>library.all('SELECT data FROM evidence_drafts WHERE doc_id=?',[boundedString(id)]).map(r=>JSON.parse(r.data)));
+  handle('draft:put',(id,items)=>{
+    library.get(boundedString(id));
+    if(!Array.isArray(items)||items.length>8)throw Error('候选数量异常');
+    library.transaction(()=>{
+      for(const item of items){
+        const key=boundedString(item.key),value=boundedString(JSON.stringify(item),20000);
+        if(!item.cell?.source?.quote||item.cell.state!=='待核对')throw Error('无效候选');
+        library.db.run('INSERT OR REPLACE INTO evidence_drafts VALUES(?,?,?)',[id,key,value]);
+      }
+    });
+    return true;
+  });
+  handle('draft:clear',ids=>{
+    if(!Array.isArray(ids))throw Error('请指定文献');
+    library.transaction(()=>{for(const id of ids)library.db.run('DELETE FROM evidence_drafts WHERE doc_id=?',[boundedString(id)]);});return true;
+  });
+  handle('evidence:read',()=>({
+    columns:library.setting('evidenceColumns'),
+    rows:Object.fromEntries(library.all('SELECT doc_id,content FROM evidence_rows').map(r=>[r.doc_id,JSON.parse(r.content)]))
+  }));
+  handle('evidence:write',(id,text,previous)=>{
+    if(previous){
+      const current=id?library.one('SELECT content FROM evidence_rows WHERE doc_id=?',[boundedString(id)])?.content??JSON.stringify({cells:{},active:false})
+        :JSON.stringify(library.setting('evidenceColumns',defaultEvidenceColumns));
+      if(previous!==current)throw Error('证据表已被更新，请重新打开再修改。');
+    }
+    const value=JSON.parse(boundedString(text,4000000));
+    if(id===''){
+      if(!Array.isArray(value)||!value.length||value.some(c=>!c?.id||!c.name))throw Error('问题列无效');
+      library.setSetting('evidenceColumns',value);
+    }else{
+      library.get(boundedString(id));
+      if(!value?.cells||typeof value.active!=='boolean')throw Error('文献记录无效');
+      library.transaction(()=>{
+        library.db.run('INSERT OR REPLACE INTO evidence_rows VALUES(?,?)',[id,text]);
+        for(const key of Object.keys(value.cells))library.db.run('DELETE FROM evidence_drafts WHERE doc_id=? AND question_id=?',[id,key]);
+      });
+    }
+    return true;
+  });
+  handle('evidence:export',async(format,text,kind)=>{
+    if(!['md','tsv'].includes(format))throw Error('导出格式无效');
+    boundedString(text,32000000);
+    const result=await dialog.showSaveDialog(win,{defaultPath:(kind==='comparison'?'结论对比报告.':'跨文献证据表.')+format,filters:[{name:format==='md'?'Markdown':'制表符分隔表格',extensions:[format]}]});
+    if(result.canceled)return false;
+    fs.writeFileSync(result.filePath,(format==='tsv'?'\uFEFF':'')+text,'utf8');return true;
+  });
   const importPaths=paths=>{
     if(!Array.isArray(paths)||!paths.length||paths.length>100)throw new Error('请一次导入 1–100 个 PDF 文件。');
     if(paths.some(file=>typeof file!=='string'||!file||file.length>32768||file.includes('\0')||!path.isAbsolute(file)))throw new Error('无法读取拖入文件的位置，请从文件资源管理器拖入本地 PDF。');
@@ -152,7 +264,7 @@ function registerHandlers(){
     }finally{zoteroBusy=false;}
   });
   handle('library:demo',()=>library.importFile(path.join(root,'assets','reading-guide.pdf')));
-  handle('library:pdf',(id)=>new Uint8Array(fs.readFileSync(library.file(boundedString(id)))));
+  handle('library:pdf',async id=>fs.promises.readFile(library.file(boundedString(id))));
   handle('library:blocks',(id)=>library.blocks(boundedString(id)));
   handle('library:correction-page',(id,page)=>library.correctionPage(boundedString(id),page));
   handle('library:save-page-correction',(id,page,blocks)=>library.savePageCorrection(boundedString(id),page,blocks));
@@ -169,9 +281,14 @@ function registerHandlers(){
   handle('library:figure-save',(id,dataUrl)=>library.saveFigure(boundedString(id),dataUrl));
   handle('library:figure',(id,name)=>library.readFigure(boundedString(id),boundedString(name,80)));
   handle('library:update',(id,patch)=>library.update(boundedString(id),patch??{}));
-  handle('library:remove',id=>{boundedString(id);translator?.cancelAll();client.cancelAll();library.remove(id);return true;});
+  handle('library:remove',id=>{boundedString(id);translator?.cancelAll();client.cancelAll();return library.trash(id);});
+  handle('library:trashList',()=>library.trashList());
+  handle('library:restore',id=>library.restore(boundedString(id)));
+  handle('library:purge',id=>library.purge(boundedString(id)));
   handle('parser:reparse-confirm',async id=>{const d=library.get(boundedString(id));const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消','重新解析'],defaultId:0,cancelId:0,message:`重新解析“${d.title}”？`,detail:'会重新提取段落与插图，并按原页、引文和位置重新定位已有标记。无法可靠匹配的标记可在“标记核对”中重新关联。重新解析会覆盖本篇的手动页面纠错。'});return result.response===1;});
   handle('notes:list',id=>library.notes(boundedString(id)));
+  handle('reading:log',tab=>logRows(library,tab));
+  handle('reading:record',input=>recordPage(library,input));
   handle('notes:list-all',()=>library.allNotes());
   handle('notes:save',note=>library.saveNote(note??{}));
   handle('notes:save-answer-excerpt',input=>library.saveAnswerExcerpt({docId:input?.docId?boundedString(input.docId):undefined,conversationId:input?.conversationId?boundedString(input.conversationId):undefined,turnId:boundedString(input?.turnId),quote:input?.quote,page:input?.page}));
@@ -185,6 +302,16 @@ function registerHandlers(){
   handle('collections:batch-add',input=>{
     if(!Array.isArray(input?.document_ids)||input.document_ids.length>10000)throw Error('文献选择格式无效。');
     return library.addDocumentsToCollection(input.document_ids.map(id=>boundedString(id)),boundedString(input.collection_id));
+  });
+  handle('reading:export',async({query,docId})=>{
+    if(typeof query!=='string'||query.length>2000)throw Error('筛选词过长');
+    if(docId)library.get(boundedString(docId));
+    const rows=filterRows(logRows(library,'批注'),docId,query);
+    if(!rows.length)throw Error('没有可导出的批注');
+    const dest=await dialog.showSaveDialog(win,{defaultPath:'聪读批注.md',filters:[{name:'Markdown',extensions:['md']}]});
+    if(dest.canceled)return 0;
+    await fs.promises.writeFile(dest.filePath,annotationsMarkdown(rows),'utf8');
+    return rows.length;
   });
   handle('notes:export',async(id)=>{const d=library.get(boundedString(id));const result=await dialog.showSaveDialog(win,{defaultPath:d.title.replace(/[<>:"/\\|?*]/g,'_')+'-笔记.md',filters:[{name:'Markdown',extensions:['md']}]});if(result.canceled)return false;fs.writeFileSync(result.filePath,library.exportMarkdown(id),'utf8');return true;});
   handle('models:settings',()=>settingsPayload());
@@ -217,9 +344,7 @@ function registerHandlers(){
   });
   handle('models:list',()=>client.models());
   handle('models:cached-translations',id=>{
-    const config=readConfig(),result={};
-    for(const block of splitLongBlocks(library.blocks(boundedString(id)))){const text=library.cacheGet(cacheKey(config,['figure','table'].includes(block.kind)?(block.caption??''):block.text));if(text)result[block.id]=text;}
-    return result;
+    return cachedBlocks(library,translationConfig(),splitLongBlocks(library.blocks(boundedString(id))));
   });
   handle('models:cancel',requestId=>{boundedString(requestId);research?.cancel(requestId);translator?.cancel(requestId);translationHighlights?.cancel(requestId);client.cancel(requestId);});
   handle('auth:status',()=>chatgpt.status());
@@ -235,11 +360,17 @@ function registerHandlers(){
   handle('auth:logout',async()=>{translator?.cancelAll();client.cancelAll();const result=await chatgpt.logout();const config=readConfig();if(config.provider==='chatgpt')library.setSetting('model',validateSettings({...config,model:'',translationModel:'',qaModel:''}));return {...result,settings:settingsPayload()};});
   handle('auth:usage',()=>shell.openExternal('https://chatgpt.com/settings/usage'));
   handle('auth:acknowledge',()=>chatgpt.acknowledgeWelcome());
+  handle('models:revision',input=>revision(library,translationConfig(),input));
   handle('models:translate',async({docId,blockId,text,requestId,refresh=false})=>{
     library.get(boundedString(docId));boundedString(text,16000);
     // 阅读分段（长段按句子拆开）使用 `${原id}~2` 这样的派生 id，校验时回到底层块。
     const blockKey=baseBlockId(blockId);
     if(blockKey&&!library.one('SELECT id FROM blocks WHERE id=? AND doc_id=?',[blockKey,docId]))throw new Error('段落不存在。');
+    const edit=blockId&&lookup(overrides(library,translationConfig(),docId),blockId,text);
+    if(edit){
+      if(refresh)throw Error('该段已有人工修订，请先在修订窗口恢复机器译文。');
+      return {text:edit,cached:true};
+    }
     return translator.translate({docId,text,requestId,refresh:refresh===true});
   });
   handle('library:highlights',id=>library.highlights(boundedString(id)));
@@ -413,7 +544,7 @@ async function applyGitHubUpdate(){
 }
 
 async function start(){
-  library=await Library.open(app.getPath('userData'));
+  library=await Library.open(app.getPath('userData'));initRevisions(library);initLog(library);
   deviceSync=new DeviceSyncServer({library,port:Number(process.env.CONGDU_DEVICE_SYNC_PORT)||23124,protect:key=>{if(!safeStorage.isEncryptionAvailable())throw Error('系统加密不可用，无法开启同步');return safeStorage.encryptString(key).toString('base64');},unprotect:value=>safeStorage.decryptString(Buffer.from(value,'base64')),onChange:()=>win?.webContents.send('device-sync:changed'),
     study:()=>studyCards,onStudyChange:()=>win?.webContents.send('study:changed')});
   if(library.setting('deviceSyncEnabled'))await deviceSync.start().catch(()=>{});
@@ -441,7 +572,7 @@ async function start(){
     fetcher:(url,options)=>electronGitHubFetch(net,url,options),
     changed:state=>{if(win&&!win.isDestroyed())win.webContents.send('updates:changed',state);}
   });
-  translator=new TranslationService({library,client,getConfig:readConfig});
+  translator=new TranslationService({library,client,getConfig:translationConfig});
   translationHighlights=new TranslationHighlightService({library,client});
   obsidian=new ObsidianSync({library,translator});
   research=new ResearchService({library,client,fetcher:(url,options)=>net.fetch(url,options)});
@@ -461,6 +592,10 @@ async function start(){
   win=new BrowserWindow({width:1480,height:960,minWidth:1050,minHeight:720,title:'聪读',backgroundColor:'#eef3f6',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(root,'electron','preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',(event,url)=>{if(url!==win.webContents.getURL())event.preventDefault();});
+  if(process.env.CONGDU_RESTORED==='1'){
+    win.on('page-title-updated',e=>e.preventDefault());
+    win.setTitle('聪读 · 恢复副本 · '+app.getPath('userData'));
+  }
   win.once('ready-to-show',()=>win.show());
   win.webContents.on('did-finish-load',()=>{
     if(pendingLink){win.webContents.send('congdu:open',pendingLink);pendingLink=null;}

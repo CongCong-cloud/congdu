@@ -20,6 +20,7 @@ export function PdfDocument({docId,pdf,page,zoom,blocks,notes,selected,highlight
   const slots=useRef<Map<number,HTMLDivElement>>(new Map());
   const [width,setWidth]=useState(700);
   const [mounted,setMounted]=useState<Set<number>>(()=>new Set([page]));
+  const ratios=useRef(new Map<number,number>());
   const total=pdf.numPages;
   const pages=useMemo(()=>Array.from({length:total},(_,index)=>index+1),[total]);
   const blocksByPage=useMemo(()=>{
@@ -46,11 +47,11 @@ export function PdfDocument({docId,pdf,page,zoom,blocks,notes,selected,highlight
       setMounted(previous=>{
         let next=previous;
         for(const entry of entries){
-          if(!entry.isIntersecting)continue;
           const number=Number((entry.target as HTMLElement).dataset.pageNumber);
-          if(!Number.isFinite(number)||previous.has(number))continue;
+          if(!Number.isFinite(number)||next.has(number)===entry.isIntersecting)continue;
           if(next===previous)next=new Set(previous);
-          next.add(number);
+          if(entry.isIntersecting)next.add(number);
+          else next.delete(number);
         }
         return next;
       });
@@ -65,7 +66,7 @@ export function PdfDocument({docId,pdf,page,zoom,blocks,notes,selected,highlight
         if(el){slots.current.set(number,el);}
         else slots.current.delete(number);
       }}>
-        {mounted.has(number)?<PdfSheet questions={questions} onQuestion={onQuestion} docId={docId} pdf={pdf} page={number} zoom={zoom} width={width} blocks={blocksByPage.get(number)??[]} notes={notes} selected={selected} highlightColors={highlightColors} manualHighlights={manualHighlights.filter(span=>span.sources?.length?span.sources.some(source=>source.page===number):span.page===number)} inkStrokes={inkStrokes.filter(stroke=>stroke.page===number)} inkActive={inkActive} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={onInkCommit} onSelect={onSelect} label={number===1}/>:<div className="pdf-page-placeholder" style={{width,height:width*1.414}}><span>第 {number} 页</span></div>}
+        {mounted.has(number)||number===page?<PdfSheet ratios={ratios.current} questions={questions} onQuestion={onQuestion} docId={docId} pdf={pdf} page={number} zoom={zoom} width={width} blocks={blocksByPage.get(number)??[]} notes={notes} selected={selected} highlightColors={highlightColors} manualHighlights={manualHighlights.filter(span=>span.sources?.length?span.sources.some(source=>source.page===number):span.page===number)} inkStrokes={inkStrokes.filter(stroke=>stroke.page===number)} inkActive={inkActive} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={onInkCommit} onSelect={onSelect} label={number===1}/>:<div className="pdf-page-placeholder" style={{width:width*zoom,height:width*zoom*(ratios.current.get(number)??1.414)}}><span>第 {number} 页</span></div>}
       </div>)}
     </div>
   </div>;

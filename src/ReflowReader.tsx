@@ -1,3 +1,5 @@
+import {isEquation} from './reader-helpers.mjs';
+import {TranslationCheck} from './TranslationCheck';
 import {ImageSelection} from './ImageSelection';
 import {useEffect,useMemo,useState,useRef,type ReactNode,type RefObject} from 'react';
 import {Languages,LoaderCircle,ScanText,ArrowUpRight} from 'lucide-react';
@@ -56,7 +58,7 @@ function FigureImage({docId,name,disabled}:{docId:string;name:string;disabled:bo
   return <div className={`figure-placeholder${failed?' failed':''}`}>{failed?'原文图片无法显示':'正在载入原文图片…'}</div>;
 }
 
-export function ReflowReader({docId,container,pdf,onOriginal,zoom,blocks,notes,selected,translations,errors,task,disabled,busy,settings,autoTranslate,onAutoChange,highlights,highlightOn,highlightBusy,onHighlightChange,inkStrokes=[],inkActive=false,inkColor='#e0483d',inkWidth=3,onInkCommit,onSelect,onTranslate,onStop,onUsage,questions,onQuestion,preview}:QuestionLinks&{
+export function ReflowReader({docId,container,pdf,onOriginal,zoom,blocks,notes,selected,translations,errors,task,disabled,busy,settings,autoTranslate,onAutoChange,highlights,highlightOn,highlightBusy,onHighlightChange,inkStrokes=[],inkActive=false,inkColor='#e0483d',inkWidth=3,onInkCommit,onSelect,onEdit,onTranslate,onStop,onUsage,questions,onQuestion,preview}:QuestionLinks&{
   docId:string;preview?:boolean;
   pdf:PDFDocumentProxy|null;onOriginal:(block:Block)=>void;
   container:RefObject<HTMLDivElement|null>;zoom:number;blocks:Block[];notes:Note[];selected:string|null;
@@ -64,12 +66,20 @@ export function ReflowReader({docId,container,pdf,onOriginal,zoom,blocks,notes,s
   autoTranslate:boolean;onAutoChange:(enabled:boolean)=>void;
   highlights:Record<string,{type:string;quote:string;color?:string;target?:'source'|'translation'}[]>;highlightOn:boolean;highlightBusy:boolean;onHighlightChange:(enabled:boolean)=>void;
   inkStrokes?:InkStroke[];inkActive?:boolean;inkColor?:string;inkWidth?:number;onInkCommit?:(stroke:Omit<InkStroke,'id'|'mode'|'page'>)=>void;
-  onSelect:(block:Block)=>void;onTranslate:(block?:Block|Block[],automatic?:boolean)=>void;onStop:()=>void;onUsage:()=>void;
+  onSelect:(block:Block)=>void;onEdit:(block:Block)=>void;onTranslate:(block?:Block|Block[],automatic?:boolean)=>void;onStop:()=>void;onUsage:()=>void;
 }){
   const translating=(id:string)=>task?.blockIds?.includes(id)??task?.blockId===id;
   // Page furniture (headers, footers, watermarks, page numbers) is never shown in
   // reflow reading: only article content is rendered.
   const content=useMemo(()=>blocks.filter(b=>!b.repeat),[blocks]);
+  const pages=useMemo(()=>{
+    const groups=new Map<number,Block[]>();
+    for(const block of content){
+      if(!groups.has(block.page))groups.set(block.page,[]);
+      groups.get(block.page)!.push(block);
+    }
+    return Array.from(groups);
+  },[content]);
   const questionPositions=useMemo(()=>{
     const byBlock=new Map<string,InlineQuestion[]>();
     for(const {id,anchor} of questions??[]){
@@ -171,19 +181,30 @@ export function ReflowReader({docId,container,pdf,onOriginal,zoom,blocks,notes,s
     },250);
     return()=>clearTimeout(timer);
   },[autoTranslate,disabled,task,translations,errors,blocks,settings,viewportVersion,onTranslate,container]);
+  function captionTools(b:Block){
+    if(!b.caption)return null;
+    return <><button type="button" className="text-button" disabled={disabled||!!task} onClick={e=>{e.stopPropagation();onTranslate(b);}}>{translating(b.id)?'正在翻译…':translations[b.id]?'重译题注':b.kind==='figure'?'翻译图注':'翻译表题'}</button>
+      {translations[b.id]&&<><button type="button" className="text-button" disabled={disabled||!!task} onClick={e=>{e.stopPropagation();onEdit({...b,text:b.caption!});}}>修订题注</button>
+      <TranslationCheck source={b.caption} result={translations[b.id]}/></>}</>;
+  }
   return <div className="reflow-scroll" ref={container}><div className="reflow-document" style={{fontSize:Math.round(18*zoom)}}>
-    {content.length?Array.from(new Set(content.map(b=>b.page))).map(page=><section data-page={page} key={page}>
+    {content.length?pages.map(([page,pageBlocks])=><section data-page={page} key={page}>
       <div className="reflow-page-label">第 {page} 页</div>
-      {content.filter(b=>b.page===page).map(b=>b.kind==='table'
-        ?<figure key={b.id} className="reflow-figure reflow-table" data-block-id={b.id}><TableRegion disabled={inkActive} pdf={pdf} block={b} onOriginal={()=>onOriginal(b)}/><figcaption onClick={()=>onSelect({...b,text:b.caption||b.text})}><FigureCaption {...questionProps(b.id)} translatedSpans={translatedSpans(b)} text={b.caption||'原文表格'} translation={translations[b.id]} spans={spansForBlock(highlights,b.id) as SpanView[]|undefined} renderId={b.id} showAutomatic={highlightOn}/><button className="text-button" disabled={disabled||!!task} onClick={()=>onTranslate(b)}>{translating(b.id)?'正在翻译…':'翻译表题'}</button></figcaption></figure>
+      {pageBlocks.map(b=>b.kind==='table'
+        ?<figure key={b.id} className="reflow-figure reflow-table" data-block-id={b.id}><TableRegion disabled={inkActive} pdf={pdf} block={b} onOriginal={()=>onOriginal(b)}/><figcaption onClick={()=>onSelect({...b,text:b.caption||b.text})}><FigureCaption {...questionProps(b.id)} translatedSpans={translatedSpans(b)} text={b.caption||'原文表格'} translation={translations[b.id]} spans={spansForBlock(highlights,b.id) as SpanView[]|undefined} renderId={b.id} showAutomatic={highlightOn}/>{captionTools(b)}</figcaption></figure>
         :b.kind==='figure'
-        ?<figure key={b.id} className="reflow-figure" data-block-id={b.id}><FigureImage docId={b.doc_id??''} name={b.text} disabled={inkActive}/><figcaption><FigureCaption {...questionProps(b.id)} translatedSpans={translatedSpans(b)} text={b.caption||'原文图片'} translation={translations[b.id]} spans={spansForBlock(highlights,b.id) as SpanView[]|undefined} renderId={b.id} showAutomatic={highlightOn}/>{pdf&&<button type="button" className="text-button" onClick={()=>onOriginal(b)}>查看原文</button>}</figcaption></figure>
+        ?<figure key={b.id} className="reflow-figure" data-block-id={b.id}><FigureImage docId={b.doc_id??''} name={b.text} disabled={inkActive}/><figcaption><FigureCaption {...questionProps(b.id)} translatedSpans={translatedSpans(b)} text={b.caption||'原文图片'} translation={translations[b.id]} spans={spansForBlock(highlights,b.id) as SpanView[]|undefined} renderId={b.id} showAutomatic={highlightOn}/>{captionTools(b)}{pdf&&<button type="button" className="text-button" onClick={()=>onOriginal(b)}>查看原文</button>}</figcaption></figure>
         :<article key={b.id} data-block-id={b.id} data-repeat={b.repeat?'true':undefined} className={`reflow-block ${b.kind==='heading'?'heading':b.kind==='title'?'title':b.kind==='byline'?'byline':''} ${selected===b.id?'selected':''} ${notes.some(n=>!noteTurnId(n)&&n.block_id===b.id)?'has-note':''}`} onClick={()=>onSelect(b)}>
         <p role="button" tabIndex={0} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onSelect(b);}}}>{renderHighlighted(b.text,(spansForBlock(highlights,b.id) as SpanView[]|undefined)?.filter(span=>(span.target??'source')!=='translation'),b.id,highlightOn,questionPositions.get(b.id+':source'),onQuestion)}</p>
+        {pdf&&b.bbox[2]>0&&b.bbox[3]>0&&isEquation(b.text)&&<details className="equation-preview" onClick={e=>e.stopPropagation()}>
+          <summary>核对原版公式</summary>
+          <TableRegion equation disabled={inkActive} pdf={pdf} block={b} onOriginal={()=>onOriginal(b)}/>
+        </details>}
         {translations[b.id]&&<div className="inline-translation" lang={settings?.target==='English'?'en':settings?.target==='日本語'?'ja':'zh'}><p>{renderHighlighted(translations[b.id],[...translatedSpans(b),...((spansForBlock(highlights,b.id) as SpanView[]|undefined)?.filter(span=>span.target==='translation')??[])],b.id,highlightOn,questionPositions.get(b.id+':translation'),onQuestion)}</p></div>}
+        {translations[b.id]&&<TranslationCheck source={b.text} result={translations[b.id]}/>}
         {!b.repeat&&<div className={`reflow-block-actions ${translating(b.id)?'translating':''}`}><span>{translating(b.id)?'正在翻译…':''}</span>
           {pdf&&<button type="button" className="text-button reflow-source-button" onClick={e=>{e.stopPropagation();onOriginal(b);}}>查看原文</button>}
-          {alignmentRetry(b)}{b.kind!=='byline'&&b.text.trim().length>3&&/\p{L}/u.test(b.text)&&(translating(b.id)?<LoaderCircle size={14} className="spin"/>:<button className="text-button" disabled={disabled||!!task} onClick={e=>{e.stopPropagation();onTranslate(b);}}><Languages size={13}/>{errors[b.id]?'重试翻译':translations[b.id]?'重新翻译':'翻译'}</button>)}
+          {translations[b.id]&&<button type="button" className="text-button" disabled={disabled||!!task} onClick={e=>{e.stopPropagation();onEdit(b);}}>修订译文</button>}{alignmentRetry(b)}{b.kind!=='byline'&&b.text.trim().length>3&&/\p{L}/u.test(b.text)&&(translating(b.id)?<LoaderCircle size={14} className="spin"/>:<button className="text-button" disabled={disabled||!!task} onClick={e=>{e.stopPropagation();onTranslate(b);}}><Languages size={13}/>{errors[b.id]?'重试翻译':translations[b.id]?'重新翻译':'翻译'}</button>)}
         </div>}
         {errors[b.id]&&<div className="reflow-translation-error" role="alert">{errors[b.id]}</div>}
       </article>)}

@@ -1,3 +1,4 @@
+import {fillFirstPage,metadata} from './library-index.mjs';
 import {readingAnchorRemapper} from './remap-reading-anchors.mjs';
 import {normalizeSourceAnchors} from './highlight-anchors.mjs';
 import fs from 'node:fs';
@@ -35,6 +36,9 @@ export class Library {
     this.root=root;this.db=db;
     db.run(`PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,title TEXT NOT NULL,filename TEXT NOT NULL,pages INTEGER NOT NULL DEFAULT 0,created TEXT NOT NULL,last_opened TEXT,page INTEGER NOT NULL DEFAULT 1,favorite INTEGER NOT NULL DEFAULT 0,tags TEXT NOT NULL DEFAULT '',parser TEXT NOT NULL DEFAULT 'pending',error TEXT NOT NULL DEFAULT '');
+      CREATE TABLE IF NOT EXISTS evidence_drafts(doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,question_id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(doc_id,question_id));
+      CREATE TABLE IF NOT EXISTS evidence_rows(doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,content TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS recycle_bin(doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,removed_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS blocks(id TEXT PRIMARY KEY,doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,page INTEGER NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,bbox TEXT NOT NULL,position INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS block_document ON blocks(doc_id,page,position);
       CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,block_id TEXT,page INTEGER NOT NULL,quote TEXT NOT NULL,content TEXT NOT NULL,color TEXT NOT NULL,created TEXT NOT NULL);
@@ -69,17 +73,35 @@ export class Library {
         if(parent)db.run('UPDATE collections SET parent_id=? WHERE id=?',[parent,id]);
       }
     }
+    db.run('CREATE INDEX IF NOT EXISTS notes_document_created ON notes(doc_id,created)');
     db.run('CREATE INDEX IF NOT EXISTS collections_parent ON collections(parent_id)');
     db.run('CREATE INDEX IF NOT EXISTS document_collections_by_folder ON document_collections(collection_id,doc_id)');
     this.flush();
   }
   all(sql,args=[]){const s=this.db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
   one(sql,args=[]){return this.all(sql,args)[0]??null;}
-  flush(){const file=path.join(this.root,'library.sqlite'),tmp=file+'.tmp',backup=file+'.bak';const data=this.db.export();this.db.run('PRAGMA foreign_keys=ON');fs.writeFileSync(tmp,Buffer.from(data));try{if(fs.existsSync(file))fs.copyFileSync(file,backup);}catch{}fs.renameSync(tmp,file);}
-  transaction(fn){this.db.run('BEGIN');try{const result=fn();this.db.run('COMMIT');this.flush();return result;}catch(e){this.db.run('ROLLBACK');throw e;}}
+  flush(){clearTimeout(this.cacheTimer);this.cacheTimer=null;const file=path.join(this.root,'library.sqlite'),tmp=file+'.tmp',backup=file+'.bak';const data=this.db.export();this.db.run('PRAGMA foreign_keys=ON');fs.writeFileSync(tmp,Buffer.from(data));try{if(fs.existsSync(file))fs.copyFileSync(file,backup);}catch{}fs.renameSync(tmp,file);}
+  transaction(fn){
+    this.db.run('BEGIN');
+    let result;
+    try{result=fn();this.db.run('COMMIT');}
+    catch(error){try{this.db.run('ROLLBACK');}catch{}throw error;}
+    // Export happens after commit. A failed write must retain its original error.
+    this.flush();
+    return result;
+  }
+  trash(id){
+    this.get(id);
+    this.db.run('INSERT OR IGNORE INTO recycle_bin VALUES(?,?)',[id,now()]);
+    this.flush();return true;
+  }
+  trashList(){return this.all('SELECT d.id,d.hash,d.title,r.removed_at FROM recycle_bin r JOIN documents d ON d.id=r.doc_id ORDER BY r.removed_at DESC');}
+  inTrash(id){return !!this.one('SELECT 1 FROM recycle_bin WHERE doc_id=?',[id]);}
+  restore(id){this.get(id);this.db.run('DELETE FROM recycle_bin WHERE doc_id=?',[id]);this.flush();return true;}
+  purge(id){if(!this.inTrash(id))throw Error('文献不在回收站');this.remove(id);return true;}
   list(){return this.all(`SELECT d.*,(SELECT COUNT(*) FROM notes n WHERE n.doc_id=d.id) AS note_count,
       (SELECT group_concat(c.collection_id) FROM document_collections c WHERE c.doc_id=d.id) AS collection_ids
-      FROM documents d ORDER BY COALESCE(last_opened,created) DESC`).map(row=>({...row,collection_ids:row.collection_ids?String(row.collection_ids).split(','):[]}));}
+      FROM documents d WHERE d.id NOT IN (SELECT doc_id FROM recycle_bin) ORDER BY COALESCE(last_opened,created) DESC`).map(row=>({...row,collection_ids:row.collection_ids?String(row.collection_ids).split(','):[]}));}
   // 自定义分区（一篇文献可以同时属于多个分区）
   collections(){return this.all(`SELECT c.*,
     (SELECT COUNT(DISTINCT dc.doc_id) FROM document_collections dc JOIN collections member ON member.id=dc.collection_id
@@ -135,7 +157,7 @@ export class Library {
     const stat=fs.statSync(file);if(!stat.isFile()||stat.size>100*1024*1024)throw new Error('请选择不超过 100 MB 的 PDF 文件。');
     const buffer=fs.readFileSync(file);if(!buffer.subarray(0,1024).includes(Buffer.from('%PDF-')))throw new Error('文件内容不是有效的 PDF。');
     const hash=crypto.createHash('sha256').update(buffer).digest('hex');const existing=this.one('SELECT * FROM documents WHERE hash=?',[hash]);
-    if(existing)return {...existing,duplicate:true};
+    if(existing){if(this.inTrash(existing.id))throw Error('文献已在回收站，请先恢复。');return {...existing,duplicate:true};}
     const docId=id();const filename=path.basename(file);const title=filename.replace(/\.pdf$/i,'');const dest=path.join(this.root,'files',hash+'.pdf');
     fs.writeFileSync(dest,buffer);
     try{this.db.run('INSERT INTO documents(id,hash,title,filename,created) VALUES(?,?,?,?,?)',[docId,hash,title,filename,now()]);this.flush();}catch(e){fs.rmSync(dest,{force:true});throw e;}
@@ -161,6 +183,29 @@ export class Library {
     const corrected=new Set(this.all('SELECT page FROM corrected_pages WHERE doc_id=?',[docId]).map(row=>row.page));
     return cleanBlocks(blocks.map(b=>corrected.has(b.page)?{...b,corrected:true}:b),{documentLayout:document.parser===DOCUMENT_LAYOUT_PARSER||document.parser==='pdfjs-layout-v9'});
   }
+  enrich(paper,blocks){
+    if(paper.source_type!=='pdf')return null;
+    const added=fillFirstPage(paper,blocks);
+    if(!Object.keys(added).length)return null;
+    const meta=metadata(paper);
+    if(!Object.keys(meta).length&&paper.metadata&&paper.metadata.trim()!=='{}')return null;
+    this.db.run('UPDATE documents SET metadata=? WHERE id=?',[JSON.stringify({...meta,...added}),paper.id]);
+    return added;
+  }
+  enrichExisting(){
+    const changes=[];
+    const docs=this.all("SELECT id,title,source_type,metadata FROM documents WHERE source_type='pdf' AND id NOT IN (SELECT doc_id FROM recycle_bin)");
+    this.db.run('BEGIN');
+    try{
+      for(const doc of docs){
+        const added=this.enrich(doc,this.all('SELECT page,kind,text FROM blocks WHERE doc_id=? AND page=1 ORDER BY position',[doc.id]));
+        if(added)changes.push({id:doc.id,title:doc.title,added});
+      }
+      this.db.run('COMMIT');
+    }catch(e){this.db.run('ROLLBACK');throw e;}
+    if(changes.length)this.flush();
+    return changes;
+  }
   saveBlocks(docId,blocks,pages,parser='pdfjs-basic-v1',title,onlyPage=null){
     this.get(docId);if(!Number.isInteger(pages)||pages<1||pages>1000||!Array.isArray(blocks)||blocks.length>50000)throw new Error('PDF 页数或内容超出第一版支持范围（最多 1000 页）。');
     const originals=onlyPage===null?new Map():new Map(this.correctionPage(docId,onlyPage).map(b=>[b.id,b]));
@@ -185,6 +230,7 @@ export class Library {
       }
       const s=this.db.prepare('INSERT INTO blocks(id,doc_id,page,kind,text,bbox,position,caption,font_size,first_indent) VALUES(?,?,?,?,?,?,?,?,?,?)');
       try{for(const b of checked)s.run([b.id,docId,b.page,b.kind,b.text,JSON.stringify(b.bbox),b.position,b.caption,b.fontSize,b.firstIndent]);}finally{s.free();}
+      if(onlyPage===null)this.enrich(this.get(docId),checked);
       if(onlyPage===null)this.db.run('UPDATE documents SET pages=?,parser=?,error=?,title=COALESCE(?,title) WHERE id=?',[pages,parser,checked.length?'':'没有提取到可选文字，可能是扫描件。请使用增强解析。',title?.trim()?.slice(0,1000)||null,docId]);
       const highlights=this.highlights(docId);
       const conversation=this.setting('readingQA.conversation.'+docId);
@@ -283,7 +329,7 @@ export class Library {
   notes(docId){this.get(docId);return this.all('SELECT * FROM notes WHERE doc_id=? ORDER BY created DESC',[docId]);}
   allNotes(){
     const reading=this.all(`SELECT n.*, d.title AS document_title
-      FROM notes n JOIN documents d ON d.id=n.doc_id
+      FROM notes n JOIN documents d ON d.id=n.doc_id WHERE d.id NOT IN (SELECT doc_id FROM recycle_bin)
       ORDER BY n.created DESC, n.rowid DESC`);
     const research=this.all("SELECT *,'' AS doc_id,NULL AS block_id,0 AS page,'' AS content,'blue' AS color FROM research_notes ORDER BY created DESC,rowid DESC");
     return [...reading,...research].sort((a,b)=>b.created.localeCompare(a.created));
@@ -342,7 +388,7 @@ export class Library {
     return row?.doc_id??null;
   }
   // 汇总用：所有文献的生词连同文献标题一起取出。
-  allVocab(){return this.all(`SELECT v.*,d.title AS doc_title FROM vocab v JOIN documents d ON d.id=v.doc_id ORDER BY lower(v.word) ASC,v.created ASC`);}
+  allVocab(){return this.all(`SELECT v.*,d.title AS doc_title FROM vocab v JOIN documents d ON d.id=v.doc_id WHERE d.id NOT IN (SELECT doc_id FROM recycle_bin) ORDER BY lower(v.word) ASC,v.created ASC`);}
   // 研究页的「能动手」层：所有改动与危险命令先落在这里等用户确认。
   agentChanges(turnId){
     const sql=turnId?'SELECT * FROM agent_changes WHERE turn_id=? ORDER BY created ASC':'SELECT * FROM agent_changes WHERE status=? ORDER BY created ASC';
@@ -474,7 +520,12 @@ export class Library {
   setting(key,fallback=null){const row=this.one('SELECT value FROM settings WHERE key=?',[key]);return row?JSON.parse(row.value):fallback;}
   setSetting(key,value){this.db.run('INSERT OR REPLACE INTO settings VALUES(?,?)',[key,JSON.stringify(value)]);this.flush();}
   cacheGet(key){return this.one('SELECT text FROM translations WHERE cache_key=?',[key])?.text??null;}
-  cacheSet(key,docId,text){this.db.run('INSERT OR REPLACE INTO translations VALUES(?,?,?,?)',[key,docId,text,now()]);this.flush();}
+  cacheSet(key,docId,text){this.db.run('INSERT OR REPLACE INTO translations VALUES(?,?,?,?)',[key,docId,text,now()]);
+    // Only recomputable translations may wait. A normal save or close flushes everything.
+    if(!this.cacheTimer)this.cacheTimer=setTimeout(()=>{
+      try{this.flush();}catch(error){console.warn('译文缓存写入失败',error.code);}
+    },350);
+  }
   exportMarkdown(docId){const d=this.get(docId);return `# ${d.title}\n\n标签：${d.tags||'无'}\n\n`+this.notes(docId).map(n=>`## 第 ${n.page} 页\n\n${n.quote?'> '+n.quote.replace(/\n/g,'\n> ')+'\n\n':''}${n.content}\n`).join('\n');}
   close(){this.flush();this.db.close();}
 }

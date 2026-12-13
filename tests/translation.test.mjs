@@ -93,3 +93,25 @@ test('concurrent paragraphs share the same model slots, and cancelled queued job
     assert.ok(peak<=f.client.limit&&peak>=2,'并发受统一上限约束（peak='+peak+', limit='+f.client.limit+'）');assert.equal(f.client.waiting.length,0);assert.equal(f.client.active.size,0);
   }finally{f.close();}
 });
+
+test('translation hints include only matching local terms and invalidate only relevant cache keys',async()=>{
+  const sent=[];
+  const f=await fixture(async(_url,options)=>{sent.push(JSON.parse(options.body).messages);return respond('示例');});
+  try{
+    const text='A confidence interval is reported.', request={text,docId:f.doc.id,requestId:'term-test'};
+    const key=cacheKey(f.config,text);
+    await f.service.translate(request);
+    f.config.localTerms=[['private-term','不应出现'],['den','不能命中局部']];
+    assert.equal(cacheKey(f.config,text),key);
+    assert.ok((await f.service.translate(request)).cached);
+    f.config.localTerms.push(['Confidence Interval','置信区间']);
+    assert.notEqual(cacheKey(f.config,text),key);
+    await f.service.translate(request);
+    assert.equal(sent.length,2);
+    assert.match(sent[1][0].content,/置信区间/);
+    assert.doesNotMatch(sent[1][0].content,/不应出现|不能命中局部/);
+    assert.equal(sent[1][1].content,text);
+    f.config.target='English';
+    assert.equal(cacheKey(f.config,text),cacheKey({...f.config,localTerms:[]},text));
+  }finally{f.close();}
+});

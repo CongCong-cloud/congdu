@@ -7,5 +7,6 @@ import './style.css';
 import './appearance.css';
 import './polish.css';
 import './library-folders.css';
+import './workspace-tools.css';
 initializeAppearance();
 createRoot(document.getElementById('root')!).render(<App/>);

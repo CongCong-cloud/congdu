@@ -1,3 +1,13 @@
+import {ReadingDesk} from './ReadingDesk';
+import {BusyLine,FocusButton,LibraryDisplay,MoreTools} from './WorkspaceTools';
+import {PaperOutline} from './PaperOutline';
+import {ReadingLog} from './ReadingLog';
+import {PaperFind} from './PaperFind';
+import {ReaderControls,type Plan} from './ReaderControls';
+import {translatableBlock,orderColumns,batchItems} from './reader-helpers.mjs';
+import {TranslationCheck} from './TranslationCheck';
+import {catalogText} from "../electron/library-index.mjs";
+import {classify,editTranslation,catalogCheck,openBin,offerUndo,fullSearch,evidence,learningTools} from './library-tools.mjs';
 import {ReadingToolsDialog,type ReviewItem} from './ReadingToolsDialog';
 import {DeviceSyncDialog} from './DeviceSync';
 import {ConnectorDialog,CaptureDetails} from './Connector';
@@ -30,7 +40,7 @@ import {selectedReadingSegments} from './selection-ranges';
 import type {InkStroke} from './InkCanvas';
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:'操作失败，请重试。';
-const translatableBlock=(b:Block)=>{if(b.kind==='byline'||b.repeat)return false;const source=['figure','table'].includes(b.kind)?(b.caption??''):b.text;return source.trim().length>3&&/\p{L}/u.test(source);};
+
 type LayoutPageText={page:number;width:number;height:number;items:Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items']};
 type Toast={message:string;error?:boolean};
 type Tab='translate'|'notes'|'chat';
@@ -107,6 +117,14 @@ function SettingsDialog({close,notify,onSaved}:{close:()=>void;notify:(message:s
 
 export default function App(){
   const appearance=useAppearance();
+  const [grid,setGrid]=useState(()=>{try{return localStorage.getItem('congdu.libraryView')==='grid';}catch{return false;}});
+  const [immersive,focusReading]=useState(false);
+  const [openingError,showError]=useState('');
+  const [libraryState,showLibrary]=useState<'loading'|'ready'|'error'>('loading');
+  function changeView(next:boolean){
+    setGrid(next);setAssignFor(null);
+    try{localStorage.setItem('congdu.libraryView',next?'grid':'list');}catch{}
+  }
   const paperSelection=usePaperSelection();
   const [batchBusy,setBatchBusy]=useState(false);
   const [removingPapers,setRemovingPapers]=useState(new Set<string>());
@@ -146,6 +164,24 @@ export default function App(){
   const questions=useMemo(()=>chat.flatMap(turn=>turn.anchor&&!turn.anchor.unresolved?[{id:turn.id,anchor:turn.anchor}]:[]),[chat]);
   const openGeneration=useRef(0),activeRef=useRef<string|null>(null),requestRef=useRef<string|null>(null),toastTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),pdfRef=useRef<PDFDocumentProxy|null>(null),reflowRef=useRef<HTMLDivElement>(null);
   const [reflowTask,setReflowTask]=useState<{blockId:string;blockIds:string[];done:number;total:number;batch:boolean;automatic?:boolean}|null>(null),[translationErrors,setTranslationErrors]=useState<Record<string,string>>({});
+  const [cuts,setCuts]=useState<Record<string,number>>(()=>{
+    try{return JSON.parse(localStorage.getItem('congdu.columnCuts')||'{}')||{};}catch{return {};}
+  });
+  const [finding,find]=useState(false);
+  useEffect(()=>{
+    if(!active||!pdf)return;
+    const keys=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||e.isComposing||document.querySelector('dialog[open],[role=dialog],.modal-backdrop'))return;
+      if(e.key==='Escape'&&finding){find(false);return;}
+      if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyF'){
+        if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select')&&!e.target.closest('.paper-find')))return;
+        e.preventDefault();find(true);document.querySelector<HTMLInputElement>('.paper-find input')?.select();
+      }
+    };
+    window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
+  },[active?.id,pdf,finding]);
+  const [pausedPlan,setPausedPlan]=useState<Plan|null>(null);
+  const currentPlan=useRef<Plan|null>(null);
   const reflowJob=useRef<{requests:Set<string>;cancelled:boolean;automatic:boolean;queue:Block[];activeBlocks:Set<string>}|null>(null),translationEpoch=useRef(0);
   const [autoTranslate,setAutoTranslate]=useState(()=>{try{return localStorage.getItem('congdu.autoTranslate')!=='off';}catch{return true;}});
   const [toolsWidth,setToolsWidth]=useState(()=>{try{const value=Number(localStorage.getItem('congdu.toolsWidth'));return value>=260&&value<=560?value:340;}catch{return 340;}});
@@ -192,7 +228,10 @@ export default function App(){
   function dropFiles(event:DragEvent){event.preventDefault();dragDepth.current=0;setDraggingFiles(false);const files=Array.from(event.dataTransfer.files);if(files.length)importPapers(files);}
   function stopReflow(){translationEpoch.current++;const job=reflowJob.current;if(job){job.cancelled=true;for(const id of job.requests)api('cancel',id).catch(()=>{});}reflowJob.current=null;setReflowTask(null);}
   function notify(message:string,error=false){setToast({message,error});clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(null),error?7500:3500);}
-  async function refresh(){const data=await api<Paper[]>('list');setPapers(data);return data;}
+  async function refresh(){
+    try{const data=await api<Paper[]>('list');setPapers(data);showLibrary('ready');return data;}
+    catch(error){showLibrary(state=>state==='loading'?'error':state);throw error;}
+  }
   const [previewBlocks,setPreviewBlocks]=useState<Block[]>([]);
   useEffect(()=>{refresh().catch(e=>notify(errorText(e),true));api<Settings>('settings').then(setSettings).catch(e=>notify(errorText(e),true));api<boolean>('doclingStatus').then(setParserReady);api<string>('appVersion').then(v=>setAppVersion(String(v??''))).catch(()=>{});return()=>{pdfRef.current?.destroy();clearTimeout(toastTimer.current);};},[]);
   useEffect(()=>{activeRef.current=active?.id??null;},[active?.id]);
@@ -330,10 +369,42 @@ export default function App(){
       notify('已重新解析。可在「标记核对」中查看需要重新关联的标记。');
     }catch(e){if(generation===openGeneration.current)notify(errorText(e),true);}finally{if(generation===openGeneration.current)setBusy('');}
   }
+  const [backingUp,setBackingUp]=useState(false);
+  async function restoreLibrary(){
+    setBackingUp(true);
+    try{
+      const result=await api('restoreCopy');
+      if(result&&window.confirm('已恢复 '+result.documents+' 篇文献到独立目录，当前文献库未改变。\n'+result.target+'\n是否在新窗口打开恢复副本？'))await api('openCopy');
+    }catch(e){notify('恢复或打开副本失败 · '+errorText(e),true);}
+    finally{setBackingUp(false);}
+  }
+  async function backup(){
+    setBackingUp(true);
+    try{
+      const result=await api('backupLibrary');
+      if(result)notify(`已备份 ${result.documents} 篇文献，校验 ${result.files} 个文件 · ${result.target}`);
+    }catch(e){notify('备份失败 · '+errorText(e),true);}
+    finally{setBackingUp(false);}
+  }
+  const drafts=useRef(new Map<string,{noteText:string,selected:Block|null,quote:string,question:string,questionAnchor:QuestionAnchor|null,answerExcerpt:string}>());
+  const recentPages=useRef(new Map<string,number>());
+  function rememberDraft(){
+    if(!active)return;
+    if(noteText||question||questionAnchor||answerExcerpt)drafts.current.set(active.id,{noteText,selected,quote,question,questionAnchor,answerExcerpt});
+    else drafts.current.delete(active.id);
+  }
   async function openPaper(paper:Paper,targetPage?:number){
-    if(active)saveReadingPosition();
+    showError('');focusReading(false);find(false);setPausedPlan(null);currentPlan.current=null;rememberDraft();setPick(null);setPickMenu(null);
+    const draft=drafts.current.get(paper.id);
+    if(active){
+      // A tab switch can occur during the 600 ms layout stabilization window.
+      // Capture the visible reader before replacing it, including its current mode.
+      if(pdf&&readingRef.current)positionPending.current=null;
+      saveReadingPosition();
+    }
     let position:ReadingPosition|null=null;
     try{position=JSON.parse(localStorage.getItem('congdu.position.'+paper.id)??'null');}catch{}
+    if(!targetPage&&active&&position&&recentPages.current.get(paper.id)===position.page)paper={...paper,page:position.page};
     if(position&&position.page!==(paper.page||1))position=null;
     const startPage=targetPage??(paper.page||1);
     positionPending.current=targetPage
@@ -346,7 +417,9 @@ export default function App(){
     setCorrection(null);setReviewOpen(false);setBinding(null);
     stopReflow();setTranslations({});setTranslationErrors({});
     if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);
-    setActive(paper);activeRef.current=paper.id;setHighlights({});setHighlightsLoaded(false);setSelected(null);setQuote('');setTranslation('');setChat([]);setReadingAskError('');setQuestionAnchor(null);setQuestionFocus(null);setAnswerExcerpt('');setNoteText('');setQuestion('');setPage(startPage);setZoom(position?.zoom??1);setBlocks([]);setPreviewBlocks([]);setNotes([]);setPdf(null);setBusy('正在打开文献…');
+    setActive(paper);activeRef.current=paper.id;setHighlights({});setHighlightsLoaded(false);setSelected(null);setQuote('');setTranslation('');setChat([]);setReadingAskError('');setQuestionAnchor(null);setQuestionFocus(null);setAnswerExcerpt('');setNoteText('');setQuestion('');
+    if(draft){setNoteText(draft.noteText);setQuestion(draft.question);setQuestionAnchor(draft.questionAnchor);setAnswerExcerpt(draft.answerExcerpt);if(draft.noteText){setSelected(draft.selected);setQuote(draft.quote);}}
+    setPage(startPage);setZoom(position?.zoom??1);setBlocks([]);setPreviewBlocks([]);setNotes([]);setPdf(null);setBusy('正在打开文献…');
     api<ReadingTurn[]>('readingHistory',paper.id).then(turns=>{if(generation===openGeneration.current)setChat(current=>[...turns,...current.filter(turn=>!turns.some(saved=>saved.id===turn.id))]);}).catch(()=>{});
     setInkStrokes([]);api<InkStroke[]>('inkGet',paper.id).then(list=>{if(activeRef.current===paper.id)setInkStrokes(Array.isArray(list)?list:[]);}).catch(()=>{});
     // 打开文献即检查 Obsidian 档案：没有就按模板建档，有就补齐托管块。失败只在界面提示一行，不打断阅读。
@@ -378,7 +451,7 @@ export default function App(){
       }
       const epoch=translationEpoch.current;const cached=await api<Record<string,string>>('cachedTranslations',paper.id);
       if(generation===openGeneration.current&&epoch===translationEpoch.current)setTranslations(cached);
-    }catch(e){if(generation===openGeneration.current)notify(errorText(e),true);}finally{if(generation===openGeneration.current){setBusy('');setPreviewBlocks([]);}}
+    }catch(e){if(generation===openGeneration.current){if(!pdfRef.current)showError(errorText(e));else notify(errorText(e),true);}}finally{if(generation===openGeneration.current){setBusy('');setPreviewBlocks([]);}}
   }
   async function jumpFromObsidian(target:{doc:string;block?:string;page?:number}){
     if(!target?.doc)return;
@@ -470,6 +543,7 @@ export default function App(){
     if(!id||positionPending.current)return;
     const position=capturePosition(readingRef.current,mode,readingBlocks);
     if(!position)return;
+    recentPages.current.set(id,position.page);
     try{localStorage.setItem('congdu.position.'+id,JSON.stringify({...position,zoom}));}catch{}
     if(lastPositionPage.current!==position.page){
       lastPositionPage.current=position.page;
@@ -768,13 +842,13 @@ export default function App(){
     }catch(e){if(!silent)notify(errorText(e),true);setHighlightOn(false);}
     finally{setHighlightBusy(false);}
   }
-  async function translateReflow(block?:Block|Block[],automatic=false){
+  async function translateReflow(block?:Block|Block[],automatic=false,range?:Plan){
     if(!active||task||busy)return;
     if(!(settings?.translationModel||settings?.model)){if(!automatic)setSettingsOpen(true);return;}
     if(automatic&&(!autoTranslate||mode!=='reflow'||settingsOpen||document.hidden||!block))return;
     if(!block)setAutoTranslate(false);
     const docId=active.id,candidates=block?(Array.isArray(block)?block:[block]):readingBlocks;
-    const queue=candidates.filter(b=>translatableBlock(b)&&(!automatic||!translationErrors[b.id])&&(!translations[b.id]||!!block&&!automatic));
+    const queue:Block[]=range?batchItems(candidates,range,translations):candidates.filter(b=>translatableBlock(b)&&(!automatic||!translationErrors[b.id])&&(!translations[b.id]||!!block&&!automatic));
     const running=reflowJob.current;
     if(running){
       // Keep at most two requests already in flight; replace all waiting work
@@ -783,7 +857,8 @@ export default function App(){
       if(automatic&&running.automatic)running.queue=queue.filter(b=>!running.activeBlocks.has(b.id));
       return;
     }
-    if(!queue.length){if(!automatic)notify('全文译文已就绪');return;}
+    if(!queue.length){if(!block)setPausedPlan(null);if(!automatic)notify(range?'所选范围没有待译段落':'全文译文已就绪');return;}
+    if(!block){setPausedPlan(null);currentPlan.current=range||{from:1,to:pdf?.numPages||active.pages,captions:false};}
     const total=queue.length;
     const job={requests:new Set<string>(),cancelled:false,automatic,queue,activeBlocks:new Set<string>()};reflowJob.current=job;
     const activeBlocks=job.activeBlocks;let done=0,failure:Error|null=null;
@@ -805,8 +880,8 @@ export default function App(){
     try{
       await Promise.all(Array.from({length:Math.min(4,total)},worker));
       if(job.cancelled||activeRef.current!==docId)return;
-      if(failure){if(automatic)setAutoTranslate(false);const message=errorText(failure);notify(automatic?`自动翻译已暂停。${message}`:block?message:`全文翻译已暂停，已完成 ${done} / ${total} 段。${message}`,true);}
-      else if(!automatic)notify(block?'段落译文已就绪':'全文翻译完成');
+      if(failure){if(!block)setPausedPlan(currentPlan.current);if(automatic)setAutoTranslate(false);const message=errorText(failure);notify(automatic?`自动翻译已暂停。${message}`:block?message:`全文翻译已暂停，已完成 ${done} / ${total} 段。${message}`,true);}
+      else if(!automatic)notify(block?'段落译文已就绪':range?'批量翻译完成':'全文翻译完成');
     }finally{if(reflowJob.current===job){reflowJob.current=null;setReflowTask(null);}}
   }
 
@@ -846,12 +921,12 @@ export default function App(){
         paperSelection.toggle(paper.id,false);
         setPapers(items=>items.filter(item=>item.id!==paper.id));
         await loadCollections();
-        notify('已从聪读移除文献');
+        offerUndo(paper.id,async()=>{await refresh();await loadCollections();});
       }
     }catch(e){notify(errorText(e),true);await refresh().catch(()=>{});}
     finally{paperRemovals.current.delete(paper.id);setRemovingPapers(new Set(paperRemovals.current));}
   }
-  function home(){setReadingAskError('');setCorrection(null);setReviewOpen(false);setBinding(null);saveReadingPosition();setPick(null);setPickMenu(null);++openGeneration.current;stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setBusy('');setActive(null);activeRef.current=null;pdfRef.current?.destroy();pdfRef.current=null;setPdf(null);refresh();}
+  function home(){focusReading(false);find(false);rememberDraft();setReadingAskError('');setCorrection(null);setReviewOpen(false);setBinding(null);saveReadingPosition();setPick(null);setPickMenu(null);++openGeneration.current;stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setBusy('');setActive(null);activeRef.current=null;pdfRef.current?.destroy();pdfRef.current=null;setPdf(null);refresh();}
   async function enhance(){if(!active)return;stopReflow();if(!parserReady){notify('增强解析尚未配置。请按随附说明安装 Docling，并设置 Python 路径。',true);return;}const docId=active.id;setBusy('增强解析中，首次使用可能需要下载模型…');try{await api('enhance',docId);if(activeRef.current===docId){setBlocks(await api<Block[]>('blocks',docId));setSelected(null);setQuote('');setTranslations({});const list=await refresh();setActive(list.find(p=>p.id===docId)??active);}notify('增强解析已完成，原有笔记保留原文和页码');}catch(e){notify(errorText(e),true);}finally{setBusy('');}}
   async function loadCollections(){
     try{const list=await api<Collection[]>('collectionsList');setCollections(Array.isArray(list)?list:[]);}catch{}
@@ -875,7 +950,8 @@ export default function App(){
       return true;
     }catch(e){notify(errorText(e),true);return false;}
   }
-  const visible=papers.filter(p=>(filter!=='favorite'||p.favorite)&&inFolder(p,collectionFilter,collections)&&(p.title+' '+p.tags+' '+p.filename).toLowerCase().includes(search.toLowerCase())).slice(0,filter==='recent'?12:undefined);
+  const searchText=useMemo(()=>new Map(papers.map(p=>[p.id,catalogText(p).toLowerCase()])),[papers]);
+  const visible=papers.filter(p=>(filter!=='favorite'||p.favorite)&&inFolder(p,collectionFilter,collections)&&(searchText.get(p.id)||'').includes(search.trim().toLowerCase())).slice(0,filter==='recent'?12:undefined);
   const visibleIds=visible.map(paper=>paper.id);
   const pickedIds=visibleIds.filter(id=>paperSelection.picked.has(id));
   async function addSelectedToCollection(collectionId:string){
@@ -890,7 +966,12 @@ export default function App(){
   }
   const currentBlocks=blocks.filter(b=>b.page===page);
   // 解析时粘在一起的超长段落按句子边界拆开，用于阅读与翻译。
-  const readingBlocks=useMemo(()=>splitLongBlocks(blocks),[blocks]);
+  const readingBlocks=useMemo(()=>{
+    const split:Block[]=splitLongBlocks(blocks);
+    const pages=new Map<number,Block[]>();
+    for(const b of split){if(!pages.has(b.page))pages.set(b.page,[]);pages.get(b.page)!.push(b);}
+    return [...pages].flatMap(([n,group])=>orderColumns(group,cuts[active?.id+'.'+n])) as Block[];
+  },[blocks,active?.id,cuts]);
   const displayedBlocks=readingBlocks.length?readingBlocks:previewBlocks;
   useEffect(()=>{
     const pending=positionPending.current;
@@ -916,16 +997,35 @@ export default function App(){
     root.addEventListener('wheel',cancel,{passive:true});
     root.addEventListener('pointerdown',cancel);
     return()=>{observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timer);root.removeEventListener('wheel',cancel);root.removeEventListener('pointerdown',cancel);};
-  },[active?.id,pdf,mode,displayedBlocks]);
+  },[active?.id,pdf,mode,displayedBlocks,immersive]);
+  function toggleFocus(){
+    if(!pdf)return;
+    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    if(position)positionPending.current=position;
+    if(!immersive)setInkOn(false);
+    focusReading(v=>!v);
+  }
+  useEffect(()=>{
+    if(!pdf||!active)return;
+    const press=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.repeat||
+        document.querySelector('dialog[open],[role=dialog],.modal-backdrop,.more-sheet,.pick-menu,.word-card'))return;
+      if(e.key==='Escape'&&immersive&&!finding&&!pick&&!pickMenu){e.preventDefault();toggleFocus();}
+      else if(e.key==='F8'&&!(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select')))){
+        e.preventDefault();toggleFocus();
+      }
+    };
+    window.addEventListener('keydown',press);return()=>window.removeEventListener('keydown',press);
+  });
   useEffect(()=>{
     window.addEventListener('beforeunload',saveReadingPosition);
     return()=>window.removeEventListener('beforeunload',saveReadingPosition);
   },[active?.id,mode,zoom,readingBlocks]);
   const manualColors=useMemo(()=>{const map:Record<string,string>={};for(const [blockId,spans] of Object.entries(highlights))for(const span of spans)if(span.type==='manual'&&!span.rects?.length&&!span.sources?.length&&span.color&&(span.target??'source')!=='translation')map[blockId]=span.color;return map;},[highlights]);
   const reflowTotal=readingBlocks.filter(translatableBlock).length;
-  const reflowDone=readingBlocks.filter(b=>translations[b.id]).length;
+  const reflowDone=readingBlocks.filter(b=>translatableBlock(b)&&translations[b.id]).length;
   function jumpCitation(blockId:string,p:number){const b=blocks.find(b=>b.id===blockId&&b.page===p);goPage(p,b);if(b)selectBlock(b);}
-  return <div className={`app-shell ${active?'reading':''}`} onContextMenu={openPickMenu} onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={event=>{event.preventDefault();if(event.dataTransfer.types.includes('Files'))event.dataTransfer.dropEffect=importing?'none':'copy';}} onDrop={dropFiles}>
+  return <div className={`app-shell ${active?'reading':''}${immersive?' immersive':''}`} onContextMenu={openPickMenu} onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={event=>{event.preventDefault();if(event.dataTransfer.types.includes('Files'))event.dataTransfer.dropEffect=importing?'none':'copy';}} onDrop={dropFiles}>
     {draggingFiles&&<div className="pdf-drop-overlay" role="status"><div><FolderOpen size={42} strokeWidth={1.4}/><h2>{importing?'正在导入文献…':'松开鼠标，导入 PDF'}</h2><p>支持一次拖入多个 PDF · 自动去重并保存在本机</p></div></div>}
     {!active&&<aside className="sidebar">
       <button className="brand" onClick={home}><span className="brand-mark"><BookOpen size={25} strokeWidth={1.6}/></span><span>聪读<small>Congdu</small></span></button>
@@ -936,23 +1036,23 @@ export default function App(){
     </aside>}
     <main className="main-area">
       {!active?(view==='study'?<Study onOpenSource={openSource} notify={notify}/>:view==='research'?<Research jump={researchJump} onJumpHandled={()=>setResearchJump(null)} papers={papers} settings={settings} onSettings={()=>setSettingsOpen(true)} onOpenSource={openSource} notify={notify}/>:view==='notes'?<LibraryNotes papers={papers} query={noteSearch} onQuery={setNoteSearch} documentId={noteDocument} onDocument={setNoteDocument} onOpen={openLibraryNote} onChanged={()=>{void refresh().catch(e=>notify(errorText(e),true));}}/>:<>
-        <header className="library-top"><div className="breadcrumb">我的工作台 <span>/</span> 文献库</div><div className="top-status"><span className="status-dot"/>{settings?.model?settings.model:'本地优先'}</div></header>
+        <header className="library-top"><div className="breadcrumb">我的工作台 <span>/</span> 文献库</div><LibraryDisplay theme={appearance} grid={grid} change={changeView}/><div className="top-status"><span className="status-dot"/>{settings?.model?settings.model:'本地优先'}</div></header>
         <section className="library-content">
           <div className="library-heading"><div><h1>{filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'}</h1><p className="muted">{papers.length?`${papers.length} 篇文献，随时接着读。`:'从导入第一篇论文开始，建立你的阅读空间。'}</p></div>
-            <div className="study-header-actions"><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
-          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、文件名或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><div className="study-header-actions"><span className="document-count">{visible.length} 篇文献</span>{!paperSelection.selecting&&<button className="button secondary small" disabled={!visible.length} onClick={paperSelection.start}>批量分区</button>}</div></div>
+            <div className="study-header-actions"><button className="button secondary" onClick={()=>void classify(papers,async()=>{await loadCollections();return refresh();})}>分区建议</button><button className="button secondary" onClick={()=>void learningTools(openSource)}>术语与复习</button><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
+          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、作者、DOI 或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><div className="study-header-actions"><button className="button secondary small" onClick={()=>fullSearch((paper:Paper,page?:number)=>void openPaper(paper,page))}>全文搜索</button><button className="button secondary small" onClick={()=>catalogCheck(papers,refresh,(p:Paper,page?:number)=>void openPaper(p,page))}>查重补全</button><button className="button secondary small" onClick={()=>evidence((p:Paper,page:number,source:StudySource|null)=>void openSource(p.id,page,source??undefined),true)}>证据表</button><button className="button secondary small" onClick={()=>openBin(async()=>{await refresh();await loadCollections();})}>回收站</button><span className="document-count">{visible.length} 篇文献</span>{!paperSelection.selecting&&<button className="button secondary small" disabled={!visible.length} onClick={paperSelection.start}>批量分区</button>}</div></div>
           <LibraryFolders folders={collections} selected={collectionFilter} total={papers.length}
             onSelect={id=>{setCollectionFilter(id);paperSelection.cancel();}} onCreate={createCollection} onRemove={removeCollection}/>
           {paperSelection.selecting&&<BatchFolderBar folders={collections} ids={visibleIds} selectedCount={pickedIds.length}
             allSelected={visibleIds.length>0&&pickedIds.length===visibleIds.length} busy={batchBusy}
             onAll={value=>paperSelection.toggleVisible(visibleIds,value)} onCancel={paperSelection.cancel}
             onApply={id=>void addSelectedToCollection(id)}/>}
-          {!visible.length?<div className="empty-library"><div className="paper-illustration"><div className="paper-back"/><div className="paper-front"><span/><strong/><i/><i/><i/><div/><i/><i/></div><span className="illustration-bookmark"><BookMarked size={23}/></span></div><h2>{search?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':collectionFilter!=='all'?'此分区暂无文献':'为下一次发现，留一张书桌'}</h2><p>{search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div>:<div className={`paper-table${paperSelection.selecting?" is-selecting":""}`}><div className="table-heading">{paperSelection.selecting&&<span aria-hidden="true"/>}<span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{visible.map(p=><article className={`paper-row${paperSelection.picked.has(p.id)?" paper-picked":""}`} key={p.id}>{paperSelection.selecting&&<label className="paper-selection"><input type="checkbox" aria-label={`选择文献：${p.title}`} disabled={batchBusy} checked={paperSelection.picked.has(p.id)} onChange={event=>paperSelection.toggle(p.id,event.target.checked)}/></label>}<button className="paper-open" onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.parent_id?`${collections.find(parent=>parent.id===c.parent_id)?.name??""} / ${folderName(c,collections)}`:c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>setAssignFor(null)}>关闭</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" title="从聪读移除文献" disabled={batchBusy||removingPapers.has(p.id)} onClick={()=>void remove(p)}><Trash2 size={16}/></button></div></article>)}</div>}
-          <div className="library-footer"><ShieldCheck size={15}/><span>PDF、笔记与译文缓存保存在本地。使用模型时，文本只发送至你配置的服务。</span></div>
+          {libraryState==='loading'?<div className="library-wait" role="status">正在读取本地文献库…<progress/></div>:libraryState==='error'?<div className="library-wait" role="alert">读取文献库失败<button className="button secondary" onClick={()=>{showLibrary('loading');void refresh().catch(e=>notify(errorText(e),true));}}>重新读取</button></div>:!visible.length?<div className="empty-library"><div className="paper-illustration"><div className="paper-back"/><div className="paper-front"><span/><strong/><i/><i/><i/><div/><i/><i/></div><span className="illustration-bookmark"><BookMarked size={23}/></span></div><h2>{search?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':collectionFilter!=='all'?'此分区暂无文献':'为下一次发现，留一张书桌'}</h2><p>{search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div>:<div className={`paper-table${grid?" paper-grid":""}${paperSelection.selecting?" is-selecting":""}`}><div className="table-heading">{paperSelection.selecting&&<span aria-hidden="true"/>}<span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{visible.map(p=><article className={`paper-row${paperSelection.picked.has(p.id)?" paper-picked":""}`} key={p.id}>{paperSelection.selecting&&<label className="paper-selection"><input type="checkbox" aria-label={`选择文献：${p.title}`} disabled={batchBusy} checked={paperSelection.picked.has(p.id)} onChange={event=>paperSelection.toggle(p.id,event.target.checked)}/></label>}<button className="paper-open" title={p.title} onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.parent_id?`${collections.find(parent=>parent.id===c.parent_id)?.name??""} / ${folderName(c,collections)}`:c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>setAssignFor(null)}>关闭</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" title="从聪读移除文献" disabled={batchBusy||removingPapers.has(p.id)} onClick={()=>void remove(p)}><Trash2 size={16}/></button></div></article>)}</div>}
+          <div className="library-footer"><ShieldCheck size={15}/><span>PDF、笔记与译文缓存保存在本地。使用模型时，文本只发送至你配置的服务。</span><ReadingLog open={openSource}/><button className="text-button" title="导出本地数据库、PDF、插图和网页附件，含回收站。文件未加密，不含账户和设置。" disabled={backingUp} onClick={backup}>{backingUp?"正在备份并校验…":"备份文献库"}</button><button className="text-button" disabled={backingUp} onClick={restoreLibrary}>恢复到新目录</button></div>
         </section>
       </>):active.source_type&&active.source_type!=='pdf'?<CaptureDetails paper={active} home={home} notify={notify}/>:(<>
         <header className="reader-top"><button className="icon-button" onClick={home} aria-label="返回文献库"><ChevronLeft size={20}/></button><div className="reader-title" title={`${active.title}${active.parser==='docling'?' · Docling 增强解析':' · 基础文字提取'}${busy?` · ${busy}`:''}`}><strong>{active.title}</strong></div><div className="segmented"><button className={mode==='pdf'?'active':''} onClick={()=>switchMode('pdf')}><Columns2 size={15}/>原版</button><button className={mode==='reflow'?'active':''} onClick={()=>switchMode('reflow')}><AlignLeft size={15}/>重排</button></div>
-          <button className="text-button" disabled={!!busy||!blocks.length} onClick={()=>setChapterOpen(true)}>章节制卡</button>
+
           <div className="reader-ink">
             <button type="button" className={`ink-toggle${inkOn?' on':''}`} aria-pressed={inkOn} aria-label="涂改标注" title="涂改标注：开启后可在页面上自由书写，滚轮与翻页照常可用" onClick={()=>setInkOn(value=>!value)}><Pencil size={13}/>涂改</button>
             {inkOn&&<div className="ink-tools" role="group" aria-label="涂改工具">
@@ -969,16 +1069,42 @@ export default function App(){
             {reflowTask?.batch&&<progress aria-label="翻译进度" value={reflowTask.done} max={reflowTask.total}/>}
             <span className="reflow-status">{reflowTask?(reflowTask.automatic?'翻译中…':`${reflowTask.done} / ${reflowTask.total} 段`):`已译 ${reflowDone}/${reflowTotal}`}</span>
           </div>}
-          <div className="page-controls"><button className="icon-button" disabled={page<=1} onClick={()=>goPage(page-1)} aria-label="上一页"><ChevronLeft size={17}/></button><input aria-label="当前页码" type="number" min="1" max={pdf?.numPages||1} value={page} onChange={e=>goPage(Number(e.target.value))}/><span>/ {pdf?.numPages||active.pages||'—'}</span><button className="icon-button" disabled={page>=(pdf?.numPages||1)} onClick={()=>goPage(page+1)} aria-label="下一页"><ChevronRight size={17}/></button></div><div className="zoom-controls"><button className="icon-button" onClick={()=>setZoom(Math.max(.6,zoom-.1))} aria-label="缩小"><Minus size={15}/></button><span>{Math.round(zoom*100)}%</span><button className="icon-button" onClick={()=>setZoom(Math.min(2,zoom+.1))} aria-label="放大"><Plus size={15}/></button></div><button className={`icon-button ${active.favorite?'starred':''}`} aria-label="收藏当前文献" onClick={()=>favorite(active)}><Star size={18} fill={active.favorite?'currentColor':'none'}/></button><button className="icon-button" aria-label="导入 PDF" disabled={importing} onClick={()=>importPapers()}><FolderOpen size={18}/></button><AppearanceButton {...appearance} compact/><button className="icon-button" aria-label="模型设置" onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button><button className="icon-button" onClick={()=>setRightOpen(!rightOpen)} aria-label={rightOpen?'收起工具栏':'展开工具栏'}>{rightOpen?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button></header>
-        <div className="reader-workspace">
+          <div className="page-controls"><button className="icon-button" disabled={page<=1} onClick={()=>goPage(page-1)} aria-label="上一页"><ChevronLeft size={17}/></button><input aria-label="当前页码" type="number" min="1" max={pdf?.numPages||1} value={page} onChange={e=>goPage(Number(e.target.value))}/><span>/ {pdf?.numPages||active.pages||'—'}</span><button className="icon-button" disabled={page>=(pdf?.numPages||1)} onClick={()=>goPage(page+1)} aria-label="下一页"><ChevronRight size={17}/></button></div><div className="zoom-controls"><button className="icon-button" onClick={()=>setZoom(Math.max(.6,zoom-.1))} aria-label="缩小"><Minus size={15}/></button><span>{Math.round(zoom*100)}%</span><button className="icon-button" onClick={()=>setZoom(Math.min(2,zoom+.1))} aria-label="放大"><Plus size={15}/></button></div><button className={`icon-button ${active.favorite?'starred':''}`} aria-label="收藏当前文献" onClick={()=>favorite(active)}><Star size={18} fill={active.favorite?'currentColor':'none'}/></button><FocusButton toggle={toggleFocus}/><MoreTools theme={appearance} reading={!busy&&!!blocks.length} importing={importing} chapter={()=>setChapterOpen(true)} importPdf={()=>void importPapers()}/><button className="icon-button" aria-label="模型设置" onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button><button className="icon-button" onClick={()=>setRightOpen(!rightOpen)} aria-label={rightOpen?'收起工具栏':'展开工具栏'}>{rightOpen?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button></header>
+        {immersive&&<FocusButton active toggle={toggleFocus}/>}
+        {busy&&pdf&&<BusyLine text={busy}/>}
+        {finding&&pdf&&<PaperFind pdf={pdf} mode={mode} area={readingRef} go={n=>void goPage(n)} close={()=>find(false)}/>}
+        <ReadingDesk controls={<>
+          <PaperOutline key={'outline:'+active.id} pdf={pdf} blocks={readingBlocks} go={goPage}/>
+          <button disabled={!pdf} title="Ctrl + F" onClick={()=>find(v=>!v)}>文内查找</button>
+          <ReadingLog key={'log'+active.id} docId={active.id} page={page} total={pdf?.numPages} locked={!!busy||!!task||!!reflowTask?.batch}
+            open={(id,n)=>{find(false);if(id===active.id)void goPage(n);else void openSource(id,n);}}/>
+          <ReaderControls key={active.id} page={page} total={pdf?.numPages||active.pages||1} blocks={readingBlocks} translations={translations}
+          cut={cuts[active.id+'.'+page]} layout={value=>{
+            const next={...cuts},key=active.id+'.'+page;
+            if(value)next[key]=value;else delete next[key];
+            setCuts(next);try{localStorage.setItem('congdu.columnCuts',JSON.stringify(next));}catch{notify('排版设置仅在本次会话生效',true);}
+            if(mode==='pdf')switchMode('reflow',page);
+          }}
+          run={range=>void translateReflow(undefined,false,range)}
+          disabled={!!task||!!busy||!!reflowTask||settingsOpen||!readingBlocks.length}
+          active={!!reflowTask?.batch} paused={pausedPlan} count={reflowTask?.total||0} done={reflowTask?.done||0}
+          discard={()=>{currentPlan.current=null;setPausedPlan(null);}} pause={()=>{setPausedPlan(currentPlan.current);stopReflow();notify('已暂停，继续时会跳过已完成的段落');}}
+          navigate={delta=>void goPage(page+delta)} toggle={()=>switchMode(mode==='pdf'?'reflow':'pdf')}
+          zoom={d=>setZoom(d?Math.max(.6,Math.min(2,Math.round((zoom+d*.1)*10)/10)):1)}/></>} active={active} papers={papers} page={page} blocks={blocks} pdf={pdf} original={jumpOriginal}
+          tools={rightOpen} setTools={setRightOpen} translations={translations} home={home} choose={openPaper} disabled={!!busy||!!task||!!reflowTask?.batch}>
           <section className="reading-area" ref={readingRef} onScrollCapture={handleReadingScroll} onMouseUp={captureSelection} onContextMenu={openPickMenu}>
             {active.error&&<div className="parser-notice">{active.error}</div>}
-            {mode==='pdf'?(pdf?<PdfDocument questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} page={page} zoom={zoom} blocks={blocks} notes={notes} selected={selected?.id??null} highlightColors={manualColors} manualHighlights={Object.values(highlights).flat().filter(span=>span.type==='manual'&&(span.target??'source')==='source')} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='pdf')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} onSelect={selectBlock}/>:<div className="reader-loading"><LoaderCircle size={26} className="spin"/><p>{busy||'正在准备阅读页面…'}</p></div>):<ReflowReader questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} onOriginal={jumpOriginal} container={reflowRef} zoom={zoom} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='reflow')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} blocks={displayedBlocks} preview={!readingBlocks.length&&previewBlocks.length>0} notes={notes} selected={selected?.id??null} translations={translations} errors={translationErrors} task={reflowTask} disabled={!!task||!!busy||settingsOpen} busy={busy} settings={settings} autoTranslate={autoTranslate} onAutoChange={changeAutoTranslate} highlights={highlights} highlightOn={highlightOn} highlightBusy={highlightBusy} onHighlightChange={toggleHighlight} onSelect={b=>{if(b.id.startsWith('preview:'))return;selectBlock(b);if(page!==b.page){setPage(b.page);api('update',active.id,{page:b.page});}}} onTranslate={translateReflow} onStop={()=>{setAutoTranslate(false);stopReflow();notify('翻译已停止，已完成的译文已保留');}} onUsage={()=>api('authUsage')}/>}
+            {openingError?<div className="library-wait" role="alert"><strong>无法打开文献</strong><span>{openingError}</span><button className="button secondary" onClick={()=>void openPaper(active)}>重试打开</button></div>:mode==='pdf'?(pdf?<PdfDocument questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} page={page} zoom={zoom} blocks={blocks} notes={notes} selected={selected?.id??null} highlightColors={manualColors} manualHighlights={Object.values(highlights).flat().filter(span=>span.type==='manual'&&(span.target??'source')==='source')} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='pdf')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} onSelect={selectBlock}/>:<div className="reader-loading"><LoaderCircle size={26} className="spin"/><p>{busy||'正在准备阅读页面…'}</p></div>):<ReflowReader questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} onOriginal={jumpOriginal} container={reflowRef} zoom={zoom} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='reflow')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} blocks={displayedBlocks} preview={!readingBlocks.length&&previewBlocks.length>0} notes={notes} selected={selected?.id??null} translations={translations} errors={translationErrors} task={reflowTask} disabled={!!task||!!busy||settingsOpen} busy={busy} settings={settings} autoTranslate={autoTranslate} onAutoChange={changeAutoTranslate} highlights={highlights} highlightOn={highlightOn} highlightBusy={highlightBusy} onHighlightChange={toggleHighlight} onSelect={b=>{if(b.id.startsWith('preview:'))return;selectBlock(b);if(page!==b.page){setPage(b.page);api('update',active.id,{page:b.page});}}} onEdit={b=>{const docId=active.id;void editTranslation(docId,b,translations[b.id],(text:string)=>{
+                if(activeRef.current!==docId)return;
+                translationEpoch.current++;
+                setTranslations(old=>({...old,[b.id]:text}));
+                if(selected?.id===b.id&&quote===b.text)setTranslation(text);
+              });}} onTranslate={translateReflow} onStop={()=>{setAutoTranslate(false);stopReflow();notify('翻译已停止，已完成的译文已保留');}} onUsage={()=>api('authUsage')}/>}
             {binding&&<div className="reading-bind-banner" role="status">在重排{binding.target==='translation'?'译文':'正文'}中圈选位置，再点「绑定到此处」。<button className="text-button" onClick={()=>setBinding(null)}>取消绑定</button></div>}
             <footer className="reader-bottom"><span><span className="status-dot"/>{blocks.length} 个内容块 · {notes.length} 条笔记</span><button className="text-button" disabled={!!busy||active.parser==='pending'} onClick={openCorrection}><Pencil size={14}/>{correction?'继续纠错':'纠正本页'}</button><button className="text-button" disabled={!!busy} onClick={()=>setReviewOpen(true)}>标记核对{reviewItems.length>0&&<strong className="review-count">{reviewItems.length}</strong>}</button><button className="text-button" disabled={!!busy||!!correction} onClick={enhance}><ScanText size={14}/>{parserReady?'增强解析':'配置增强解析'}</button>{active.parser!=='pending'&&<button className="text-button" disabled={!!busy||!!correction} onClick={reparse}><RefreshCw size={14}/>重新解析</button>}</footer>
           </section>
           <aside className={`tools-panel${rightOpen?'':' collapsed'}`} style={rightOpen?{width:toolsWidth}:undefined} id="reader-tools-panel" aria-label="阅读工具">{rightOpen&&<div className="tools-resizer" role="separator" aria-orientation="vertical" aria-label="调整工具栏宽度" title="拖动调整宽度，双击恢复默认" onPointerDown={startResize} onDoubleClick={()=>{setToolsWidth(340);try{localStorage.setItem('congdu.toolsWidth','340');}catch{}}}/>}<div className="tools-panel-heading"><div className="tool-tabs">{[{id:'translate',label:'翻译',icon:Languages},{id:'notes',label:'笔记',icon:StickyNote},{id:'chat',label:'问答',icon:MessageSquare}].map(t=><button className={tab===t.id?'active':''} key={t.id} onClick={()=>{setTab(t.id as Tab);setRightOpen(true);}}><t.icon size={16}/><span>{t.label}</span>{t.id==='notes'&&notes.length>0&&<small>{notes.length}</small>}</button>)}</div><button className="icon-button tools-panel-toggle" onClick={()=>setRightOpen(open=>!open)} aria-label={rightOpen?'收起左侧边栏':'展开左侧边栏'} title={rightOpen?'收起左侧边栏':'展开左侧边栏'} aria-expanded={rightOpen} aria-controls="reader-tools-panel">{rightOpen?<PanelLeftClose size={18}/>:<PanelLeftOpen size={18}/>}</button></div>
-            {tab==='translate'?<div className="tool-content translation-tool"><div className="tool-section-title"><span>原文</span><span className="language-badge">{selected?`第 ${selected.page} 页`:'待选择'}</span></div>{selected?<div className="source-quote">{quote}</div>:<div className="empty-tool"><Languages size={30}/><h3>从一个段落开始</h3><p>拖选原文，或在重排模式中点击段落。译文会显示在这里。</p></div>}<div className="translation-actions"><button className="button primary" onClick={translate} disabled={!selected||!!task||!!reflowTask}>{task?.type==='translate'?<LoaderCircle size={16} className="spin"/>:<Languages size={16}/>}翻译选中内容</button>{task?.type==='translate'&&<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button>}</div><div className="tool-section-title"><span>译文</span><button className="language-select" onClick={()=>setSettingsOpen(true)}>{settings?.target||'简体中文'}<ChevronDown size={12}/></button></div>{translation?<div className="translated-text">{translation}</div>:<p className="translation-placeholder">{task?.type==='translate'?'模型正在翻译，请稍候…':'译文在生成后会缓存到本地。'}</p>}{selected&&<button className="button secondary save-quote" onClick={()=>{setTab('notes');setNoteText('');}}><StickyNote size={16}/>记录这段内容</button>}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}<div className="model-footnote"><span className="status-dot"/><button onClick={()=>setSettingsOpen(true)}>{settings?.model||'连接你的模型'}</button></div></div>:
+            {tab==='translate'?<div className="tool-content translation-tool"><div className="tool-section-title"><span>原文</span><span className="language-badge">{selected?`第 ${selected.page} 页`:'待选择'}</span></div>{selected?<div className="source-quote">{quote}</div>:<div className="empty-tool"><Languages size={30}/><h3>从一个段落开始</h3><p>拖选原文，或在重排模式中点击段落。译文会显示在这里。</p></div>}<div className="translation-actions"><button className="button primary" onClick={translate} disabled={!selected||!!task||!!reflowTask}>{task?.type==='translate'?<LoaderCircle size={16} className="spin"/>:<Languages size={16}/>}翻译选中内容</button>{task?.type==='translate'&&<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button>}</div><div className="tool-section-title"><span>译文</span><button className="language-select" onClick={()=>setSettingsOpen(true)}>{settings?.target||'简体中文'}<ChevronDown size={12}/></button></div>{translation?<><div className="translated-text">{translation}</div><TranslationCheck source={quote} result={translation}/></>:<p className="translation-placeholder">{task?.type==='translate'?'模型正在翻译，请稍候…':'译文在生成后会缓存到本地。'}</p>}{selected&&<button className="button secondary save-quote" onClick={()=>{setTab('notes');setNoteText('');}}><StickyNote size={16}/>记录这段内容</button>}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}<div className="model-footnote"><span className="status-dot"/><button onClick={()=>setSettingsOpen(true)}>{settings?.model||'连接你的模型'}</button></div></div>:
             tab==='notes'?<div className="tool-content notes-tool"><div className="notes-toolbar"><h3>阅读笔记 <span>{notes.length}</span></h3><button className="icon-button" aria-label="导出笔记" onClick={async()=>{try{if(await api('exportNotes',active.id))notify('Markdown 笔记已导出');}catch(e){notify(errorText(e),true);}}}><Download size={17}/></button></div><div className="note-composer">{quote&&<div className="note-quote-preview"><span>第 {selected?.page??page} 页</span><p>{quote}</p><button className="icon-button" aria-label="清除选中文本" onClick={()=>{setQuote('');setSelected(null);}}><X size={13}/></button></div>}<textarea aria-label="笔记内容" placeholder="记录你的理解、疑问或下一步想法…" value={noteText} onChange={e=>setNoteText(e.target.value)}/><div><span>保存在第 {selected?.page??page} 页</span><button className="button primary small" disabled={!quote.trim()&&!noteText.trim()} onClick={saveNote}><Plus size={14}/>保存笔记</button></div></div>{notes.length?<div className="notes-list">{notes.map(n=><article className="note-card" key={n.id}><header><span className={noteTurnId(n)?'note-kind qa':'note-kind'}>{n.answer_turn_id?'问答摘录':noteTurnId(n)?'问答要点':'阅读笔记'}</span><button className="page-link" onClick={()=>jumpCitation(n.block_id??'',n.page)}>第 {n.page} 页 <ArrowUpRight size={12}/></button><button className="icon-button subtle-danger" aria-label="删除笔记" onClick={async()=>{try{await api('deleteNote',n.id);setNotes(await api('notes',active.id));await refresh();}catch(e){notify(errorText(e),true);}}}><Trash2 size={14}/></button></header>{n.quote&&<blockquote>{n.quote}</blockquote>}{n.content&&<p>{n.content}</p>}{chat.some(turn=>turn.id===noteTurnId(n))&&<button className="text-button" onClick={()=>openQuestion(noteTurnId(n)!)}>查看问答 <ArrowUpRight size={12}/></button>}<time>{new Date(n.created).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></article>)}</div>:<div className="empty-tool compact"><StickyNote size={26}/><h3>把阅读变成自己的积累</h3><p>选中原文保存摘录，也可以直接写下想法。</p></div>}</div>:
             <div className="tool-content chat-tool"><div className="chat-intro"><span className="assistant-icon"><MessageSquare size={22}/></span><h3>带着问题读论文</h3><p>可问论文内容，也可直接问概念、编程等其他问题；需要时检索文献库或联网查文献。</p></div>{!chat.length&&!task&&<div className="question-suggestions">{['这篇论文主要解决什么问题？','作者采用了什么方法？','哪些结论需要进一步验证？'].map(q=><button key={q} onClick={()=>ask(q)} disabled={!!task}>{q}<ArrowUpRight size={14}/></button>)}</div>}{task?.type==='chat'&&<div className="chat-pending"><LoaderCircle size={18} className="spin"/>正在生成回答…<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button></div>}{chat.map(turn=><div className={`reader-chat-turn${questionFocus?.id===turn.id?' qa-focused':''}`} key={turn.id} data-qa-turn={turn.id} tabIndex={-1}>
               <p className="reader-chat-question">{turn.question}</p>
@@ -997,7 +1123,7 @@ export default function App(){
               <p className="retrieval-note">{turn.method}</p></div>
             </div>)}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}{answerExcerpt&&<div className="reader-chat-excerpt"><span>引用回答</span><p>{answerExcerpt}</p><button className="icon-button" aria-label="移除引用回答" onClick={()=>setAnswerExcerpt('')}><X size={13}/></button></div>}{questionAnchor&&<div className="reader-chat-excerpt"><span>引用第 {questionAnchor.page} 页</span><button className="icon-button" aria-label="移除原文关联" onClick={()=>setQuestionAnchor(null)}><X size={13}/></button></div>}{readingAskError&&<p className="research-error" role="alert">{readingAskError}</p>}<form className="question-composer" onSubmit={e=>{e.preventDefault();ask();}}><textarea aria-label="文献问题" placeholder="输入问题，或继续追问…" value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();ask();}}}/><button type="submit" aria-label="发送问题" disabled={!question.trim()||!!task}><ArrowUp size={19}/></button></form><p className="chat-disclaimer">AI 可能出错，重要事实请核对来源。</p></div>}
           </aside>
-        </div>
+        </ReadingDesk>
       </>)}
     </main>
     {captureInfo&&<div className="image-text-backdrop"><div className="capture-dialog" role="dialog" aria-modal="true" aria-label="采集文献信息"><CaptureDetails paper={captureInfo} home={()=>setCaptureInfo(null)} notify={notify}/></div></div>}

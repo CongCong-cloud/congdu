@@ -1,30 +1,29 @@
 import {useState} from 'react';
 import {Leaf} from 'lucide-react';
 
-type Appearance='standard'|'eye';
+type Appearance='standard'|'eye'|'dark';
 const storageKey='congdu-appearance';
 
 function readAppearance():Appearance{
-  try{return localStorage.getItem(storageKey)==='eye'?'eye':'standard';}
+  try{const mode=localStorage.getItem(storageKey);return mode==='eye'||mode==='dark'?mode:'standard';}
   catch{return 'standard';}
 }
 
 function applyAppearance(appearance:Appearance){
   document.documentElement.dataset.appearance=appearance;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',appearance==='eye'?'#eef0df':'#f1f3fa');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',appearance==='eye'?'#eef0df':appearance==='dark'?'#151925':'#f1f3fa');
 }
 
 export function initializeAppearance(){applyAppearance(readAppearance());}
 
 export function useAppearance(){
   const [appearance,setAppearance]=useState(readAppearance);
-  function toggle(){
-    const next=appearance==='eye'?'standard':'eye';
+  function choose(next:Appearance){
     applyAppearance(next);
     try{localStorage.setItem(storageKey,next);}catch{}
     setAppearance(next);
   }
-  return {eye:appearance==='eye',toggle};
+  return {eye:appearance==='eye',dark:appearance==='dark',toggle:()=>choose(appearance==='eye'?'standard':'eye'),toggleDark:()=>choose(appearance==='dark'?'standard':'dark')};
 }
 
 export function AppearanceButton({eye,toggle,compact=false}:{eye:boolean;toggle:()=>void;compact?:boolean}){

@@ -134,3 +134,12 @@ test('batch folder assignment is atomic and the root counts each document once',
   assert.equal(library.collections().length,0);
   assert.equal(library.list().length,1);
 });
+
+test('difficult card totals count distinct forgotten reviews only',async t=>{
+  const lib=await fixture(t),doc=lib.importFile(sample),study=new StudyCards(lib,{});
+  const word=study.addWord({docId:doc.id,page:1,term:'paper',meaning:'论文'}).card;
+  assert.equal(study.list()[0].again_count,0);
+  const entry={id:word.id,attempt:'one-forgotten',grade:'again',dueAt:word.due_at};
+  study.grade(entry);study.grade(entry);
+  assert.equal(study.list()[0].again_count,1);
+});

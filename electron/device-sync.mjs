@@ -1,3 +1,4 @@
+import {exchangeEvidence} from './evidence-server.mjs';
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import crypto from 'node:crypto';
 import {open,seal,toBase64,connectionCode} from './sync-protocol.mjs';
 import {captureDocuments,mergeDocument,rememberApplied,validateDocument,SYNC_FIELDS} from './sync-merge.mjs';
@@ -24,12 +25,13 @@ export class DeviceSyncServer{
   async rotate(){await this.stop();this.library.setSetting('deviceSyncKey',this.protect(toBase64(crypto.randomBytes(32))));return this.start();}
   capture(){
     const docs=this.library.list().filter(d=>(d.source_type||'pdf')==='pdf'&&fs.existsSync(this.library.file(d.id))).map(d=>({...d,notes:this.library.notes(d.id),highlights:this.library.highlights(d.id)}));
-    const wire=captureDocuments(docs,this.state,this.device);this.library.setSetting('deviceSyncState',this.state);return {device:this.device,documents:wire,excluded:this.state.hiddenDocs||[],studySync:!!this.study()};
+    const retained=this.library.trashList().map(d=>d.hash);
+    const wire=captureDocuments(docs,this.state,this.device,Date.now(),retained);this.library.setSetting('deviceSyncState',this.state);return {device:this.device,documents:wire,excluded:[...new Set([...(this.state.hiddenDocs||[]),...retained])],studySync:!!this.study()};
   }
   apply(documents,freshHashes=[]){
     if(!Array.isArray(documents)||documents.length>5000)throw Error('文献清单超出范围');documents.forEach(validateDocument);
     const current=new Map(this.capture().documents.map(d=>[d.hash,d]));const fresh=new Set(freshHashes),changes=[];
-    for(const incoming of documents){const local=this.library.one('SELECT * FROM documents WHERE hash=?',[incoming.hash]);if(!local||this.state.hiddenDocs?.includes(incoming.hash))continue;const merged=mergeDocument(fresh.has(incoming.hash)?null:current.get(incoming.hash),incoming,this.state);if(merged)changes.push({local,merged});}
+    for(const incoming of documents){const local=this.library.one('SELECT * FROM documents WHERE hash=?',[incoming.hash]);if(!local||this.library.inTrash(local.id)||this.state.hiddenDocs?.includes(incoming.hash))continue;const merged=mergeDocument(fresh.has(incoming.hash)?null:current.get(incoming.hash),incoming,this.state);if(merged)changes.push({local,merged});}
     this.library.transaction(()=>{
       for(const {local,merged} of changes){
         const fields=SYNC_FIELDS.map(k=>merged.fields[k].value);this.library.db.run('UPDATE documents SET title=?,tags=?,favorite=?,page=?,pages=? WHERE id=?',[...fields,merged.pages,local.id]);
@@ -45,6 +47,7 @@ export class DeviceSyncServer{
   getFile(hash){if(!hashPattern.test(hash))throw Error('文件标识不正确');const d=this.library.one('SELECT id FROM documents WHERE hash=?',[hash]);if(!d)throw Error('文献不存在');return this.library.file(d.id);}
   async command(message){
     switch(message.action){
+      case 'evidence-exchange':return exchangeEvidence(this.library,message);
       case 'manifest':return this.capture();
       case 'merge':return this.apply(message.documents);
       case 'study-read':return this.study()?.syncPage(message.after)??{cards:[],next:null};
@@ -65,7 +68,7 @@ export class DeviceSyncServer{
       }
       case 'file-finish':{
         const doc=validateDocument(message.document),file=path.join(this.uploads,doc.hash+'.part');if(!fs.existsSync(file))throw Error('文件尚未上传');
-        if(this.state.hiddenDocs?.includes(doc.hash)){fs.rmSync(file,{force:true});return {ignored:true};}
+        if(this.state.hiddenDocs?.includes(doc.hash)||this.library.trashList().some(d=>d.hash===doc.hash)){fs.rmSync(file,{force:true});return {ignored:true};}
         const bytes=fs.readFileSync(file);if(bytes.length>MAX_PDF||crypto.createHash('sha256').update(bytes).digest('hex')!==doc.hash){fs.rmSync(file,{force:true});throw Error('PDF 校验失败，请重试');}
         const existing=this.library.one('SELECT id FROM documents WHERE hash=?',[doc.hash]),imported=this.library.importFile(file);
         if(!existing)this.library.db.run('UPDATE documents SET filename=? WHERE id=?',[path.basename(doc.filename.replaceAll('\\','/')),imported.id]);

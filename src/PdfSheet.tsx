@@ -9,14 +9,14 @@ import {QuestionLink,type QuestionLinks} from './QuestionMarkers';
 import {InkCanvas,type InkStroke} from './InkCanvas';
 
 /** 单页渲染：画布 + 文本层 + 段落区域 + 高亮 + 涂改。连续滚动时由 PdfDocument 逐页挂载。 */
-export function PdfSheet({docId,pdf,page,zoom,width,blocks,notes,selected,highlightColors={},manualHighlights=[],inkStrokes=[],inkActive=false,inkColor='#e0483d',inkWidth=3,onInkCommit,onSelect,label=true,questions,onQuestion}:QuestionLinks&{
-  docId:string;pdf:PDFDocumentProxy;page:number;zoom:number;width:number;blocks:Block[];notes:Note[];selected:string|null;
+export function PdfSheet({ratios,docId,pdf,page,zoom,width,blocks,notes,selected,highlightColors={},manualHighlights=[],inkStrokes=[],inkActive=false,inkColor='#e0483d',inkWidth=3,onInkCommit,onSelect,label=true,questions,onQuestion}:QuestionLinks&{
+  ratios:Map<number,number>;docId:string;pdf:PDFDocumentProxy;page:number;zoom:number;width:number;blocks:Block[];notes:Note[];selected:string|null;
   highlightColors?:Record<string,string>;manualHighlights?:HighlightSpan[];
   inkStrokes?:InkStroke[];inkActive?:boolean;inkColor?:string;inkWidth?:number;onInkCommit?:(stroke:{points:[number,number][];color:string;width:number;page?:number})=>void;
   onSelect:(block:Block,quote?:string)=>void;label?:boolean;
 }){
   const canvas=useRef<HTMLCanvasElement>(null),textLayer=useRef<HTMLDivElement>(null);
-  const [size,setSize]=useState({width:0,height:0});
+  const [size,setSize]=useState(()=>({width:width*zoom,height:width*zoom*(ratios.get(page)??1.414)}));
   const [error,setError]=useState('');
   const [textReady,setTextReady]=useState(0);
   const [questionRects,setQuestionRects]=useState<{id:string;rect:number[]}[]>([]);
@@ -58,6 +58,7 @@ export function PdfSheet({docId,pdf,page,zoom,width,blocks,notes,selected,highli
     (async()=>{try{
       const p=await pdf.getPage(page);if(cancelled)return;
       const base=p.getViewport({scale:1});const viewport=p.getViewport({scale:width/base.width*zoom});
+      ratios.set(page,base.height/base.width);
       setSize({width:viewport.width,height:viewport.height});
       const c=canvas.current,container=textLayer.current;
       if(!c||!container)return;

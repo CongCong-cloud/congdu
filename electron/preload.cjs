@@ -1,7 +1,10 @@
 const {contextBridge,ipcRenderer,webUtils}=require('electron');
 const invoke=(channel)=>(...args)=>ipcRenderer.invoke(channel,...args);
 contextBridge.exposeInMainWorld('paperdesk',{
-  allNotes:invoke('notes:list-all'),saveAnswerExcerpt:invoke('notes:save-answer-excerpt'),
+  learningRead:invoke('learning:read'),learningWrite:invoke('learning:write'),
+  draftRead:invoke('draft:read'),draftPut:invoke('draft:put'),draftClear:invoke('draft:clear'),
+  evidenceAI:invoke('evidence:ai'),evidenceRead:invoke('evidence:read'),evidenceWrite:invoke('evidence:write'),evidenceExport:invoke('evidence:export'),
+  exportAnnotations:invoke('reading:export'),readingLog:invoke('reading:log'),recordPage:invoke('reading:record'),allNotes:invoke('notes:list-all'),saveAnswerExcerpt:invoke('notes:save-answer-excerpt'),
   updatesStatus:invoke('updates:status'),updatesCheck:invoke('updates:check'),updatesDownload:invoke('updates:download'),updatesApply:invoke('updates:apply'),
   updatesAutoDownload:invoke('updates:auto-download'),
   onUpdatesChanged:callback=>{const listener=(_event,status)=>callback(status);ipcRenderer.on('updates:changed',listener);return ()=>ipcRenderer.removeListener('updates:changed',listener);},
@@ -22,7 +25,7 @@ contextBridge.exposeInMainWorld('paperdesk',{
   alignHighlights:invoke('highlights:align-translation'),
   connectorStatus:invoke('connector:status'),connectorPairing:invoke('connector:pairing'),connectorRevoke:invoke('connector:revoke'),captureDetails:invoke('capture:details'),captureFetchPdf:invoke('capture:fetchPdf'),captureOpen:invoke('capture:open'),captureDownload:invoke('capture:download'),
   onConnectorChanged:callback=>{const listener=()=>callback();ipcRenderer.on('connector:changed',listener);return ()=>ipcRenderer.removeListener('connector:changed',listener);},
-  list:invoke('library:list'),importFiles:invoke('library:import'),openDemo:invoke('library:demo'),
+  termReview:invoke('library:termReview'),citationLinks:invoke('library:links'),catalogPreview:invoke('library:preview'),catalogApply:invoke('library:apply'),openCopy:invoke('library:openCopy'),restoreCopy:invoke('library:restoreCopy'),revision:invoke('models:revision'),backupLibrary:invoke('library:backup'),list:invoke('library:list'),enrich:invoke('library:enrich'),searchBatch:invoke('library:searchBatch'),searchBlocks:invoke('library:searchBlocks'),importFiles:invoke('library:import'),openDemo:invoke('library:demo'),
   zoteroOpen:invoke('zotero:open'),zoteroSave:invoke('zotero:save'),
   importDroppedFiles:files=>{
     try{
@@ -38,7 +41,7 @@ contextBridge.exposeInMainWorld('paperdesk',{
   readPdf:invoke('library:pdf'),blocks:invoke('library:blocks'),saveBlocks:invoke('library:save-blocks'),
   recognizeImage:invoke('images:recognize'),
   saveFigure:invoke('library:figure-save'),figure:invoke('library:figure'),
-  update:invoke('library:update'),remove:invoke('library:remove'),notes:invoke('notes:list'),saveNote:invoke('notes:save'),deleteNote:invoke('notes:delete'),exportNotes:invoke('notes:export'),
+  update:invoke('library:update'),remove:invoke('library:remove'),trashList:invoke('library:trashList'),restore:invoke('library:restore'),purge:invoke('library:purge'),notes:invoke('notes:list'),saveNote:invoke('notes:save'),deleteNote:invoke('notes:delete'),exportNotes:invoke('notes:export'),
   settings:invoke('models:settings'),saveSettings:invoke('models:save-settings'),models:invoke('models:list'),
   translate:invoke('models:translate'),analyze:invoke('models:analyze'),highlights:invoke('library:highlights'),addHighlight:invoke('highlights:add'),inkGet:invoke('ink:get'),collectionsList:invoke('collections:list'),createCollection:invoke('collections:add'),renameCollection:invoke('collections:rename'),removeCollection:invoke('collections:remove'),setCollection:invoke('collections:set'),addToCollection:invoke('collections:batch-add'),inkSave:invoke('ink:save'),removeHighlight:invoke('highlights:remove'),vocabList:invoke('vocab:list'),vocabAdd:invoke('vocab:add'),vocabRemove:invoke('vocab:remove'),researchSearch:invoke('research:search'),researchAsk:invoke('research:ask'),researchResume:invoke('research:resume'),cachedTranslations:invoke('models:cached-translations'),ask:invoke('models:ask'),cancel:invoke('models:cancel'),
   doclingStatus:invoke('parser:status'),enhance:invoke('parser:enhance'),confirmReparse:invoke('parser:reparse-confirm'),

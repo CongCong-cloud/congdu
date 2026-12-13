@@ -46,3 +46,36 @@ test('PDF upload resumes by offset, verifies SHA256, and rejects replayed reques
     const packet=await seal({action:'manifest',at:Date.now(),requestId:crypto.randomUUID()},f.server.key,f.server.device);const url=`http://127.0.0.1:${f.server.port}/sync`;assert.equal((await fetch(url,{method:'POST',body:JSON.stringify(packet)})).status,200);assert.equal((await fetch(url,{method:'POST',body:JSON.stringify(packet)})).status,401);
   }finally{await f.close();}
 });
+
+test('moving a document to the bin excludes it only until local restoration',async()=>{
+  const f=await fixture();
+  try{
+    const doc=f.library.importFile(sample);
+    const before=await f.call('manifest');
+    assert.equal(before.documents[0].hash,doc.hash);
+    f.library.trash(doc.id);
+    const hidden=await f.call('manifest');
+    assert.equal(hidden.documents.length,0);
+    assert.ok(hidden.excluded.includes(doc.hash));
+    f.library.restore(doc.id);
+    const after=await f.call('manifest');
+    assert.equal(after.documents[0].hash,doc.hash);
+    assert.ok(!after.excluded.includes(doc.hash));
+  }finally{await f.close();}
+});
+
+test('encrypted evidence exchange matches PDF hash, rejects stale writes and hides trashed documents',async()=>{
+  const f=await fixture();
+  try{
+    const d=f.library.importFile(sample),send=data=>f.call('evidence-exchange',{hash:d.hash,...data});
+    const before=await send({});
+    before.value.stage='精读中';await send(before);
+    assert.equal((await send({})).value.stage,'精读中');
+    await assert.rejects(send(before),/变化/);
+    f.library.trash(d.id);assert.equal((await send({})).absent,true);
+    f.library.restore(d.id);assert.equal((await send({})).value.stage,'精读中');
+    const p=await send({hash:'learning'});p.value.terms=[['example','示例']];
+    await send({...p,hash:'learning'});
+    assert.deepEqual((await send({hash:'learning'})).value.terms,p.value.terms);
+  }finally{await f.close();}
+});

@@ -1,0 +1,44 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {Library} from '../electron/library.mjs';
+import {initRevisions,revision} from '../electron/revisions.mjs';
+import {backupLibrary,restoreCopy} from '../electron/library-backup.mjs';
+import {cachedBlocks} from '../electron/search-batch.mjs';
+import {fetchCatalog,termReview} from '../electron/catalog-actions.mjs';
+
+test('Crossref only supplies missing fields on exact DOI match',async()=>{
+  const paper={metadata:JSON.stringify({DOI:'10.1000/AA',date:'2001'})};
+  const request=async url=>{assert.equal(url,'https://api.crossref.org/works/10.1000%2Faa');return {ok:true,json:async()=>({message:{DOI:'10.1000/aa',published:{'date-parts':[[2022]]},author:[{family:'Lee'}],'container-title':['Journal']}})};};
+  assert.deepEqual((await fetchCatalog(paper,request)).fields,{creators:[{firstName:'',lastName:'Lee',creatorType:'author'}],publicationTitle:'Journal'});
+  await assert.rejects(fetchCatalog(paper,async()=>({ok:true,json:async()=>({message:{DOI:'10.1000/wrong'}})})),/不一致/);
+});
+test('revisions are source, language and document specific, survive restore and support glossary review',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'revision-check-'));
+  const lib=await Library.open(path.join(dir,'db'));
+  t.after(()=>{lib.close();fs.rmSync(dir,{recursive:true,force:true});});
+  initRevisions(lib);
+  const {id}=lib.importFile('assets/reading-guide.pdf');
+  const source='Review the evidence in this article.';
+  lib.saveBlocks(id,[{page:1,kind:'text',text:source,bbox:[0,0,1,.3]}],1);
+  const config={target:'简体中文',localTerms:[['evidence','证据']]};
+  const block=lib.blocks(id)[0],input={docId:id,blockId:block.id,source,expected:'',value:'检查本文的依据。'};
+  revision(lib,config,input);
+  assert.throws(()=>revision(lib,config,input),/译文已变化/);
+  assert.equal(cachedBlocks(lib,config,[block])[block.id],input.value);
+  assert.equal(cachedBlocks(lib,config,[{...block,text:'Changed'}])[block.id],undefined);
+  assert.equal(cachedBlocks(lib,config,[{...block,doc_id:'other'}])[block.id],undefined);
+  assert.equal(cachedBlocks(lib,{target:'English'},[block])[block.id],undefined);
+  assert.equal((await termReview(lib,config)).rows.length,1);
+  const backup=await backupLibrary(lib,dir);
+  const restored=await restoreCopy(lib,backup.target,dir);
+  const other=await Library.open(restored.target);
+  assert.equal(cachedBlocks(other,config,other.blocks(id))[block.id],input.value);
+  other.close();
+  fs.appendFileSync(path.join(backup.target,'library.sqlite'),'broken');
+  await assert.rejects(restoreCopy(lib,backup.target,dir),/校验失败/);
+  revision(lib,config,{...input,expected:input.value,value:'检查本文的证据。'});
+  assert.equal((await termReview(lib,config)).rows.length,0);
+});

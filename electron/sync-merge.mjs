@@ -1,9 +1,10 @@
 export const SYNC_FIELDS=['title','tags','favorite','page'];
 export const fingerprint=value=>JSON.stringify(value);
 const highlightKey=s=>s.syncId||fingerprint([s.target||'source',s.type||'manual',s.page||1,s.quote,s.color||'',s.sourceQuote||'']);
-export function captureDocuments(documents,state,device,clock=Date.now()){
+export function captureDocuments(documents,state,device,clock=Date.now(),retainedHashes=[]){
   state.docs||={};state.hiddenDocs||=[];state.hiddenNotes||=[];state.hiddenHighlights||=[];
-  const present=new Set(documents.map(d=>d.hash));
+  // The recycle bin is local. Do not turn a temporary absence into a permanent sync exclusion.
+  const present=new Set([...retainedHashes,...documents.map(d=>d.hash)]);
   for(const [hash,prior] of Object.entries(state.docs))if(!present.has(hash)&&!state.hiddenDocs.includes(hash))state.hiddenDocs.push(hash);
   return documents.map(doc=>{
     const prior=state.docs[doc.hash]||{fields:{},notes:[],highlights:[]};

@@ -1,3 +1,4 @@
+import {termKey} from './terms.mjs';
 import crypto from 'node:crypto';
 
 export const OPENAI_BASE_URL='https://api.openai.com/v1';
@@ -48,7 +49,7 @@ function hardSplit(text,maxChars){
   if(rest)parts.push(rest);
   return parts;
 }
-export function cacheKey(config,text){const normalized=normalizeSettings(config);return crypto.createHash('sha256').update(JSON.stringify([normalized.baseUrl,normalized.provider,normalized.apiMode,modelFor(normalized,'translation'),normalized.target,normalized.provider==='chatgpt'?normalized.accountId??'':'','academic-translation-v3',text])).digest('hex');}
+export function cacheKey(config,text){const normalized=normalizeSettings(config);return crypto.createHash('sha256').update(JSON.stringify([normalized.baseUrl,normalized.provider,normalized.apiMode,modelFor(normalized,'translation'),normalized.target,normalized.provider==='chatgpt'?normalized.accountId??'':'','academic-translation-v3',...termKey(normalized,text),text])).digest('hex');}
 function streamError(code){
   if(code==='subscription_sharing_usage_limit_exceeded')return 'ChatGPT 套餐的应用用量已达上限。请等待额度恢复，或在 ChatGPT 中查看应用用量设置。';
   if(code==='subscription_sharing_usage_unavailable')return '此账户暂时无法使用 ChatGPT 套餐额度，请检查套餐资格和应用授权。';
