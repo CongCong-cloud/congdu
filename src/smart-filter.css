@@ -1,0 +1,21 @@
+.smart-filter,.related-switch button{display:inline-flex;align-items:center;gap:5px;color:var(--secondary-text);font-size:12px;border-radius:7px;white-space:nowrap;padding:5px 8px}
+.smart-filter:hover,.smart-filter[aria-pressed=true],.related-switch button[aria-pressed=true]{color:var(--accent);background:var(--choice)}
+.smart-dialog{margin:auto;width:min(550px,92vw);max-height:85vh;overflow:auto;background:var(--surface);border-radius:16px;border:1px solid var(--border);box-shadow:0 20px 58px #15265029;padding:24px;font-size:14px;color:var(--text)}
+.smart-dialog::backdrop{background:#101a334d}
+.smart-dialog :is(header,footer,.smart-options,.smart-ticks,.saved-rules),.related-switch{display:flex;align-items:center;gap:12px}
+.smart-dialog header{justify-content:space-between;font-size:18px}
+.smart-dialog p,.related-switch span{line-height:1.65;color:var(--secondary-text);font-size:13px}
+.smart-dialog label{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1;margin-top:15px}
+.smart-dialog :is(input:not([type=checkbox]),select,button),.related-switch button{font:inherit;border-radius:8px;border:1px solid var(--border);background:var(--subtle);color:var(--text);min-width:0;padding:8px 12px}
+.smart-dialog button{font-size:13px}
+.smart-dialog button:hover,.related-switch button:hover{color:var(--accent);background:var(--choice)}
+.smart-dialog footer{margin-top:22px}
+.smart-dialog footer button:first-child{margin-right:auto}
+.smart-dialog button.smart-save{color:var(--accent-contrast);background:var(--accent)}
+.smart-dialog .smart-ticks label{flex:0 0 auto;flex-direction:row;align-items:center}
+.smart-dialog .saved-rules{flex-wrap:wrap;max-height:118px;overflow:auto}
+.smart-dialog .saved-rules span{display:flex;min-width:0}
+.smart-dialog .saved-rules button{padding:5px 8px;background:var(--choice);color:var(--accent);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.related-switch{margin:10px 0 14px}
+.related-switch button{font-size:13px}
+.desk-list .related-why{color:var(--accent)}

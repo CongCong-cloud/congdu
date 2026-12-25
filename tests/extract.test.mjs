@@ -33,6 +33,8 @@ test('baseline grouping preserves subscripts and superscripts in their horizonta
  assert.ok(text.includes('H₂O₂ was measured.'),text);
  const strain=extractPage([run('mc',51,250,15),run('2',66,246,3.7,6),run('155',69.7,250,16)],width,height,1);
  assert.equal(strain[0].text,'mc²155');
+ const power=extractPage([run('Scale 10',51,250,42),run('−3',93,246,7,6),run(' units',100,250,26)],width,height,1);
+ assert.ok(power[0].text.includes('10⁻³'),power[0].text);
  assert.ok(!extractPage(items,width,height,1).some(b=>b.text==='2'));
 });
 
@@ -84,4 +86,36 @@ test('a text reference to a figure stays in the reading flow',()=>{
  const figure={page:1,kind:'figure',text:'figure.png',bbox:[.08,.31,.83,.15]};
  const blocks=layoutPageWithVisuals([run('Figure 1 shows the original observation.',48,385,500)],width,height,1,[figure]);
  assert.equal(blocks[1].text,'Figure 1 shows the original observation.');
+});
+
+test('explicit wrapped hyphens preserve authors, compounds, locants and units',()=>{
+ for(const [a,b,expected] of [['Oberley-','Deegan','Oberley-Deegan'],['well-','known','well-known'],['ROS-','mediated','ROS-mediated'],['2-','hydroxyethidium','2-hydroxyethidium'],['0.2-','μm','0.2-μm'],['inter\u00ad','national','international'],['treat-','ment','treatment'],['aqua-','culture','aquaculture'],['trans-','formation','transformation'],['one\u2011','way','one\u2011way'],['A -','B','A - B']]){
+   const text=extractPage([run(a,51,250),run(b,51,262)],width,height,1).map(x=>x.text).join(' ');assert.equal(text,expected);
+ }
+});
+
+test('raised comma lists and multi-run ranges retain every digit while baseline numbers remain untouched',()=>{
+ const items=[run('Result.',51,250,35,9),run('1,2',86,247,10,5.6),run(' More.',99,250,38,9),
+ run('Range.',51,262,35,9),run('17',86,259,6,5.6),run('–',92,259,3,5.6),run('19',95,259,6,5.6),run(' Next.',104,262,30,9),
+ run('Baseline.',51,274,45,9),run('1,2',96,274,15,9),run(' Exactly.',116,274,50,9)];
+ const text=extractPage(items,width,height,2).map(b=>b.text).join(' ');
+ assert.match(text,/Result\.¹,²/);assert.match(text,/Range\.¹⁷–¹⁹/);assert.match(text,/Baseline\.1,2/);
+});
+test('publication side notes are partitioned before column extraction, not inserted between body sentences',()=>{
+ const right=(s,y)=>run(s,180,y,350,9),left=(s,y,w=110,h=7)=>run(s,42,y,w,h);
+ const items=[right('Sample article title',160),right('Abstract continues across upper area',190),right('Main paragraph begins here.',400),right('and ends in a continuous flow.',420),right('Last upper paragraph.',450),
+ left('Cite this:',168,30),run('RSC Adv.',74,168,35,7),left('Received 1 January 2024',403),left('Accepted 2 January 2024',415),left('DOI: 10.1234/test',431),
+ left('1. Introduction',482,90,14),left('Main left body sentence.',610,248,9),run('Main right column continuation.',303,610,245,9),
+ left('a',655,3,4),run('School of Science, Sample University',46,658,220,7),left('E-mail: sample@example.',668,210),left('org',678,20),left('†',702,5,7),run('Electronic supplementary',50,702,100,7),run('(ESI)',155,702,20,7)];
+ const blocks=extractPage(items,width,height,1),body=blocks.filter(b=>b.kind!=='publication-note').map(b=>b.text).join(' '),notes=blocks.filter(b=>b.kind==='publication-note').map(b=>b.text).join(' ');
+ assert.match(body,/Main right column continuation/);assert.doesNotMatch(body,/Received|E-mail|Cite this/);assert.match(notes,/Received/);assert.match(notes,/School of Science/);assert.match(notes,/sample@example\.org/);
+ const first=blocks.findIndex(b=>b.kind==='publication-note');assert.ok(first>=0&&blocks.slice(first).every(b=>b.kind==='publication-note'));
+ assert.ok(blocks.filter(b=>b.kind==='publication-note').every(b=>b.bbox[0]<.285));
+ assert.equal(extractPage(items,width,height,2).some(b=>b.kind==='publication-note'),false);
+ const visual={page:1,kind:'figure',text:'image.png',bbox:[.40,.85,.3,.08]};
+ const placed=layoutPageWithVisuals(items,width,height,1,[visual]);assert.ok(placed.findIndex(b=>b.kind==='figure')<placed.findIndex(b=>b.kind==='publication-note'));
+});
+test('ordinary small left-column prose without explicit publisher anchor families stays in article body',()=>{
+ const items=[...Array.from({length:8},(_,i)=>run('Small left body sentence '+i,51,250+i*12,120,7)),...Array.from({length:8},(_,i)=>run('Main right paragraph '+i,307,250+i*12,236,9)),run('Received the signal and interpreted it.',51,360,150,7)];
+ const blocks=extractPage(items,width,height,1);assert.ok(blocks.every(b=>b.kind!=='publication-note'));assert.ok(blocks.some(b=>b.text.includes('Received the signal')));
 });

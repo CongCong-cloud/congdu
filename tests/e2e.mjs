@@ -62,7 +62,9 @@ try{
   assert.equal(inventory.documents.length,1);assert.equal(inventory.documents[0].pages,3);assert.ok(inventory.blocks.length>15);
   await page.locator('.textLayer span').first().evaluate(element=>{const range=document.createRange();range.selectNodeContents(element);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);});
   await page.locator('.textLayer span').first().locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," pdf-sheet ")]').dispatchEvent('mouseup');
+  await page.getByRole('button',{name:'选段翻译',exact:true}).click();
   await page.locator('.source-quote').filter({hasText:'CONGDU'}).waitFor();
+  await page.getByRole('button',{name:'关闭选段翻译'}).click();
   await page.evaluate(()=>window.getSelection()?.removeAllRanges());
   await page.screenshot({path:path.join(screenshotDir,'reader-original.png')});
   await page.getByRole('button',{name:'重排',exact:true}).click();
@@ -85,11 +87,12 @@ try{
   await page.getByLabel('模型名称',{exact:true}).fill('paperdesk-test-model');
   await page.getByRole('button',{name:'保存设置',exact:true}).click();
   await page.locator('.reflow-block').filter({hasText:'Reading a research paper is an active process.'}).first().click();
-  await page.locator('.tool-tabs button').filter({hasText:'翻译'}).click();
+  await page.getByRole('button',{name:'选段翻译',exact:true}).click();
   await page.getByRole('button',{name:'翻译选中内容',exact:true}).click();
   await page.locator('.translated-text').filter({hasText:'自动化测试服务'}).waitFor();
   await page.getByRole('button',{name:'翻译选中内容',exact:true}).click();
   await page.getByText('已读取本地译文缓存',{exact:true}).waitFor();assert.equal(completions,1);
+  if(await page.getByRole('dialog',{name:'选段翻译'}).count())await page.getByRole('button',{name:'关闭选段翻译'}).click();
   await page.locator('.tool-tabs button').filter({hasText:'问答'}).click();
   await page.getByRole('textbox',{name:'文献问题'}).fill('What evidence and limitations should a reader check?');
   await page.getByRole('button',{name:'发送问题',exact:true}).click();
@@ -102,9 +105,10 @@ try{
   await page.getByLabel('翻译模型（可选）',{exact:true}).fill('gpt-test-translation');
   await page.getByLabel('问答模型（可选）',{exact:true}).fill('gpt-test-qa');
   await page.getByRole('button',{name:'保存设置',exact:true}).click();
-  await page.locator('.tool-tabs button').filter({hasText:'翻译'}).click();
+  await page.getByRole('button',{name:'选段翻译',exact:true}).click();
   await page.getByRole('button',{name:'翻译选中内容',exact:true}).click();
   await page.locator('.translated-text').filter({hasText:'自动化测试服务'}).waitFor();assert.equal(sent[2].model,'gpt-test-translation');assert.equal(sent[2].store,false);
+  if(await page.getByRole('dialog',{name:'选段翻译'}).count())await page.getByRole('button',{name:'关闭选段翻译'}).click();
   await page.locator('.tool-tabs button').filter({hasText:'问答'}).click();
   await page.getByRole('textbox',{name:'文献问题'}).fill('What does the evidence show?');
   await page.getByRole('button',{name:'发送问题',exact:true}).click();
@@ -135,9 +139,10 @@ try{
   const publicAuth=await page.evaluate(async()=>window.paperdesk.authStatus());assert.equal(publicAuth.data.planEnabled,true);assert.ok(!JSON.stringify(publicAuth).includes('fixture-access'));
   assert.ok(!fs.readFileSync(path.join(data,'library.sqlite')).includes(Buffer.from('fixture-refresh')));
   await page.getByRole('button',{name:'保存设置',exact:true}).click();
-  await page.locator('.tool-tabs button').filter({hasText:'翻译'}).click();
+  await page.getByRole('button',{name:'选段翻译',exact:true}).click();
   await page.getByRole('button',{name:'翻译选中内容',exact:true}).click();
   await page.locator('.translated-text').filter({hasText:'自动化测试服务'}).waitFor();assert.equal(sent[4].stream,true);assert.equal(sent[4].max_output_tokens,undefined);
+  if(await page.getByRole('dialog',{name:'选段翻译'}).count())await page.getByRole('button',{name:'关闭选段翻译'}).click();
   await page.locator('.tool-tabs button').filter({hasText:'问答'}).click();
   await page.getByRole('textbox',{name:'文献问题'}).fill('How should a reader evaluate evidence?');await page.getByRole('button',{name:'发送问题',exact:true}).click();
   await page.locator('.reader-answer-text').filter({hasText:'自动化测试回答'}).last().waitFor();assert.equal(completions,6);
@@ -161,12 +166,13 @@ try{
   await page.getByText('连接成功，发现 1 个模型。',{exact:true}).waitFor();
   const modelsCall=calls.at(-1);assert.equal(modelsCall.url,'/v1/models');assert.equal(modelsCall.authorization,'Bearer sk-deepseek-fixture');
   await page.getByRole('button',{name:'保存设置',exact:true}).click();
-  await page.locator('.tool-tabs button').filter({hasText:'翻译'}).click();
+  await page.getByRole('button',{name:'选段翻译',exact:true}).click();
   await page.getByRole('button',{name:'翻译选中内容',exact:true}).click();
   await page.locator('.translated-text').filter({hasText:'自动化测试服务'}).waitFor();
   const deepseekCall=calls.at(-1);assert.equal(deepseekCall.url,'/v1/chat/completions');
   assert.equal(deepseekCall.authorization,'Bearer sk-deepseek-fixture');assert.equal(deepseekCall.body.model,'deepseek-flash');
   assert.equal(deepseekCall.body.stream,false);
+  if(await page.getByRole('dialog',{name:'选段翻译'}).count())await page.getByRole('button',{name:'关闭选段翻译'}).click();
   await page.locator('.tool-tabs button').filter({hasText:'问答'}).click();
   await page.locator('.reader-answer-sources summary').first().click(); await page.locator('.citation').first().click();
   await page.getByRole('button',{name:'原版',exact:true}).click();
@@ -355,6 +361,32 @@ try{
   await cite.getByRole('button',{name:'翻译',exact:true}).click({timeout:5000});
   await cite.locator('.translation-review').filter({hasText:'[1]'}).waitFor({timeout:6000});
   await page.screenshot({path:path.join(screenshotDir,'translation-review.png')});
+  await clickButton('本文术语');
+  await page.getByLabel('本文术语候选').waitFor();
+  await page.locator('dialog').getByRole('button',{name:'关闭'}).click();
+  const display=page.getByLabel('双语显示');
+  await display.selectOption('原文');
+  assert.equal(await cite.locator('.inline-translation').isVisible(),false);
+  await display.selectOption('纯译文');
+  assert.equal(await cite.locator(':scope > p').isVisible(),false);
+  assert.equal(await cite.locator('.inline-translation').isVisible(),true);
+  await display.selectOption('双语');
+  await cite.locator(':scope > p').hover({position:{x:10,y:10}});
+  await page.waitForFunction(()=>CSS.highlights.get('congdu-sentence')?.size===2);
+  const foldCalls=completions;
+  await cite.getByRole('button',{name:'收起译文'}).click();
+  assert.equal(await cite.locator('.inline-translation').isVisible(),false);
+  await clickButton('文内查找');
+  await page.getByLabel('文内关键词').fill((await cite.locator('.inline-translation p').innerText()).slice(0,6));
+  await page.waitForFunction(()=>CSS.highlights.has('paper-current'),null,{timeout:4200});
+  assert.equal(await cite.locator('.inline-translation').isVisible(),true);
+  await page.keyboard.press('Escape');
+  await page.locator('.paper-find').waitFor({state:'detached'});
+  assert.equal(await cite.locator('.inline-translation').isVisible(),false);
+  await cite.hover();
+  await cite.getByRole('button',{name:'展开译文'}).click();
+  assert.equal(await cite.locator('.inline-translation').isVisible(),true);
+  assert.equal(completions,foldCalls);
   await cite.getByRole('button',{name:'修订译文'}).click();
   await page.getByLabel('人工译文').fill('独立示例，人工核对 [1]。');
   await page.screenshot({path:path.join(screenshotDir,'manual.png')});
@@ -371,6 +403,18 @@ try{
   await clickButton('恢复机器译文');
   await cite.locator('.translation-review').waitFor({timeout:4000});
   await clickButton('排版与快捷键');
+  const stylePanel=page.locator('.reader-options[open]');
+  await stylePanel.getByLabel('正文宽度').selectOption('680');
+  await stylePanel.getByLabel('行距').selectOption('2.2');
+  await stylePanel.getByLabel('字体').selectOption('黑体');
+  assert.equal(await page.locator('.reflow-document').evaluate(el=>getComputedStyle(el).maxWidth),'680px');
+  const font=await cite.locator(':scope > p').evaluate(el=>{
+    const css=getComputedStyle(el);
+    return {family:css.fontFamily,spacing:parseFloat(css.lineHeight)/parseFloat(css.fontSize)};
+  });
+  assert.ok(font.family.includes('YaHei')&&Math.abs(font.spacing-2.2)<.01);
+  await page.screenshot({path:path.join(screenshotDir,'reading-style.png')});
+  await clickButton('恢复默认排版');
   await clickButton('本页双栏');
   await desk.getByText('双栏 50%').waitFor({timeout:3000});
   await desk.getByText('双栏 50%').click();
@@ -389,12 +433,31 @@ try{
   await page.screenshot({path:path.join(screenshotDir,'batch.png')});
   await clickButton('开始批量翻译');
   await desk.getByRole('button',{name:/暂停翻译/}).click({timeout:3000});
+  await page.waitForTimeout(400);
+  const resumedCalls=completions;
+  await page.reload();
+  await clickButton('继续阅读');
+  await page.locator('.reflow-scroll').waitFor({timeout:6000});
+  const resumeBatch=desk.getByRole('button',{name:'继续翻译',exact:true});
+  await resumeBatch.waitFor({timeout:6000});
+  assert.match(await resumeBatch.getAttribute('title'),/仅图表题注/);
+  assert.equal(completions,resumedCalls,'paused jobs wait for explicit resume');
+  await page.screenshot({path:path.join(screenshotDir,'resume-translation.png')});
   await clickButton('继续翻译');
   await page.locator('.reflow-table .inline-translation').waitFor({timeout:7500});
+  await page.waitForFunction(async()=>{
+    const {data}=await window.paperdesk.list();
+    return (await window.paperdesk.readerPlanRead(data.find(p=>p.filename==='second-reading-fixture.pdf').id)).data===null;
+  },null,{timeout:4200});
   await clickButton('修订题注');
   await page.getByLabel('人工译文').fill('表 1. 人工校对后的示例题注');
   await clickButton('保存修订');
   await page.locator('.reflow-table .inline-translation').filter({hasText:'人工校对'}).waitFor({timeout:4500});
+  await page.locator('.reflow-table').getByRole('button',{name:'放大查看'}).click();
+  await page.locator('.figure-viewer canvas').waitFor({timeout:5000});
+  await page.locator('.figure-viewer footer').getByText('表 1. 人工校对后的示例题注').waitFor({timeout:3500});
+  await page.screenshot({path:path.join(screenshotDir,'viewer-caption.png')});
+  await clickButton('关闭图表查看器');
   await page.locator('.tool-tabs button').filter({hasText:'笔记'}).click();
   const noteField=page.getByRole('textbox',{name:'笔记内容'});
   await noteField.focus();
@@ -524,6 +587,7 @@ try{
   await log.getByLabel('书签名').fill('核对原文与结论');
   await clickButton('保存书签');
   await log.getByText('核对原文与结论',{exact:true}).waitFor();
+  await page.locator('.reading-rail .rail-bookmark').first().waitFor();
   await page.screenshot({path:path.join(screenshotDir,'bookmark.png')});
   await log.getByRole('button',{name:'进度'}).click();
   await log.locator('progress').first().waitFor({timeout:4500});
@@ -555,6 +619,10 @@ try{
   assert.equal(await page.locator('dialog mark').count(),120);
   await page.getByRole('button',{name:/继续显示 5 条/}).click();
   assert.equal(await page.locator('dialog mark').count(),125);
+  await clickButton('原文 125');
+  assert.equal(await page.locator('dialog mark').count(),120);
+  assert.equal(await page.getByRole('button',{name:'原文 125'}).getAttribute('aria-pressed'),'true');
+  await page.screenshot({path:path.join(screenshotDir,'search-scope.png')});
   await page.locator('dialog').getByRole('button',{name:'关闭',exact:true}).click();
   const enriched=await page.evaluate(async()=>{
     const {data}=await window.paperdesk.list();
@@ -636,5 +704,5 @@ try{
     }finally{await copy.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({passed:true,focusMode:true,theme:true,grid:true,narrowReader:true,annotationExport:true,classify:true,mergePreview:true,findInPdf:true,reflowFind:true,bookmarks:true,readingStats:true,annotations:true,readerKeys:true,manualColumns:true,equationCrop:true,batchResume:true,captionEdit:true,termReview:true,crossrefPreview:true,restoreCopy:true,manualTranslation:true,citationLinks:true,translationWarning:true,catalogCheck:true,hover:true,pagedSearch:true,backup:true,tabDraft:true,deskSplit:true,deskTabs:true,deskIndex:true,draftRecovery:true,reportExport:true,evidenceAI:true,comparison:true,staleGuard:true,evidence:true,binRestored:true,fullSearch:true,pages:3,blocks:inventory.blocks.length,notesPersisted:true,translationCache:true,qaCitations:true,pageRestored:true,chatgptOAuth:true,encryptedTokens:true,planStreaming:true,logout:true,modelRequests:completions,screenshotDir,data},null,2));
+  console.log(JSON.stringify({passed:true,focusMode:true,theme:true,grid:true,narrowReader:true,annotationExport:true,classify:true,mergePreview:true,findInPdf:true,reflowFind:true,bookmarks:true,readingStats:true,annotations:true,readerKeys:true,manualColumns:true,equationCrop:true,foldedFind:true,planReload:true,batchResume:true,captionEdit:true,termReview:true,crossrefPreview:true,restoreCopy:true,manualTranslation:true,citationLinks:true,translationWarning:true,catalogCheck:true,hover:true,pagedSearch:true,backup:true,tabDraft:true,deskSplit:true,deskTabs:true,deskIndex:true,draftRecovery:true,reportExport:true,evidenceAI:true,comparison:true,staleGuard:true,evidence:true,binRestored:true,fullSearch:true,pages:3,blocks:inventory.blocks.length,notesPersisted:true,translationCache:true,qaCitations:true,pageRestored:true,chatgptOAuth:true,encryptedTokens:true,planStreaming:true,logout:true,modelRequests:completions,screenshotDir,data},null,2));
 }finally{if(app)await app.close();await new Promise(resolve=>server.close(resolve));}

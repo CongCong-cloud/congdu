@@ -215,7 +215,7 @@ export class Library {
       const original=originals.get(b.id);
       if(onlyPage!==null&&(b.page!==onlyPage||(b.id&&(!original||used.has(b.id)))||(['figure','table'].includes(b.kind)&&(!original||b.text!==original.text||b.kind!==original.kind))))throw new Error('页面已变化，请重新打开纠错。');
       used.add(b.id);
-      return {id:onlyPage===null?`${docId}:${b.page}:${i}`:original?.id??`${docId}:${b.page}:edit-${id()}`,page:b.page,text:onlyPage!==null||b.kind==='table'?b.text:stripWatermarks(b.text),kind:['table','figure','heading','title','byline'].includes(b.kind)?b.kind:'text',bbox:onlyPage===null?b.bbox:original?.bbox??[0,0,1,0],position:i,fontSize:Number.isFinite(b.fontSize)&&b.fontSize>0?b.fontSize:null,firstIndent:Number.isFinite(b.firstIndent)&&b.firstIndent>0?b.firstIndent:null,caption:typeof b.caption==='string'?(onlyPage===null?stripWatermarks(b.caption.slice(0,4000)):b.caption.slice(0,4000)):''};
+      return {id:onlyPage===null?`${docId}:${b.page}:${i}`:original?.id??`${docId}:${b.page}:edit-${id()}`,page:b.page,text:onlyPage!==null||b.kind==='table'||b.kind==='publication-note'?b.text:stripWatermarks(b.text),kind:['table','figure','heading','title','byline','publication-note'].includes(b.kind)?b.kind:'text',bbox:onlyPage===null?b.bbox:original?.bbox??[0,0,1,0],position:i,fontSize:Number.isFinite(b.fontSize)&&b.fontSize>0?b.fontSize:null,firstIndent:Number.isFinite(b.firstIndent)&&b.firstIndent>0?b.firstIndent:null,caption:typeof b.caption==='string'?(onlyPage===null?stripWatermarks(b.caption.slice(0,4000)):b.caption.slice(0,4000)):''};
     });
     // Replacing a parser must not leave stale block IDs pointing at unrelated text.
     return this.transaction(()=>{

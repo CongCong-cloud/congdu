@@ -197,6 +197,9 @@ export function cleanBlocks(blocks,{documentLayout=false}={}) {
   for (const block of blocks) {
     if (!block) continue;
     if (block.corrected) { cleaned.push(block); continue; }
+    // Publisher labels may end with meaningful ':' or ','. Preserve those
+    // in explicitly separated notes; the source is no longer flowing prose.
+    if (block.kind==='publication-note') {if (block.text?.trim()) cleaned.push({...block,text:block.text.trim()});continue;}
     if (['figure','table'].includes(block.kind)) {
       cleaned.push({...block, caption: block.caption ? stripWatermarks(block.caption) : block.caption});
       continue;

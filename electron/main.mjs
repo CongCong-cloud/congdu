@@ -3,6 +3,7 @@ import {initLog,logRows,recordPage} from './reading-log.mjs';
 import {initRevisions,revision,overrides,lookup} from './revisions.mjs';
 import {cachedBlocks,searchBatch} from './search-batch.mjs';
 import {fetchCatalog,citationLinks,termReview} from './catalog-actions.mjs';
+import {inspectLibrary,restoreMissing,backupSchedule} from './library-care.mjs';
 import {backupLibrary,restoreCopy} from './library-backup.mjs';
 import {prompts,questions as defaultEvidenceColumns} from './evidence-core.mjs';
 import {normalizeTerms} from './terms.mjs';
@@ -13,6 +14,8 @@ import {recognizeImage} from './ocr.mjs';
 import {app,BrowserWindow,dialog,ipcMain,protocol,net,safeStorage,session,shell,clipboard} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import {readerKey} from './reader-key.mjs';
+import {readerDrafts} from './reader-drafts.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFile,spawn} from 'node:child_process';
 import {speakStudyText} from './study-speech.mjs';
@@ -130,7 +133,38 @@ function registerHandlers(){
   handle('capture:details',id=>connector.store.details(boundedString(id)));
   handle('capture:open',url=>shell.openExternal(captureUrl(url)));
   handle('capture:download',async id=>{const attachment=connector.store.attachment(boundedString(id));const extension=path.extname(attachment.path);const name=(attachment.title||'附件').replace(/[<>:"/\\|?*]/g,'_').slice(0,150)+extension;const result=await dialog.showSaveDialog(win,{defaultPath:name});if(result.canceled)return false;fs.copyFileSync(attachment.path,result.filePath);return true;});
-  let backingUp=false;
+  let backingUp=false,scan=null,progress=null;
+  handle('care:check',async deep=>{
+    if(scan)throw Error('检查正在进行');
+    scan=new AbortController();progress={checked:0,total:0};
+    try{return await inspectLibrary(library,{deep:deep===true,progress:value=>{progress=value;},signal:scan.signal});}
+    catch(e){if(scan.signal.aborted)return null;throw e;}
+    finally{scan=null;progress=null;}
+  });
+  handle('care:cancel',()=>{scan?.abort();return true;});
+  handle('care:restore',async id=>{
+    id=boundedString(id);
+    const choice=await dialog.showOpenDialog(win,{title:'选择与导入时完全相同的 PDF',properties:['openFile'],filters:[{name:'PDF',extensions:['pdf']}]});
+    if(choice.canceled||!choice.filePaths.length)return false;
+    return restoreMissing(library,id,choice.filePaths[0]);
+  });
+  const schedule=backupSchedule(library,async folder=>{
+    if(backingUp)throw Error('已有备份正在进行');
+    backingUp=true;
+    try{return await backupLibrary(library,folder);}
+    finally{backingUp=false;}
+  });
+  handle('care:status',()=>({...schedule.status(),progress}));
+  handle('care:disable',()=>schedule.disable());
+  handle('care:enable',async days=>{
+    if(backingUp)throw Error('已有备份正在进行');
+    const choice=await dialog.showOpenDialog(win,{title:'选择定期备份位置（包含回收站，文件未加密）',properties:['openDirectory','createDirectory']});
+    if(choice.canceled||!choice.filePaths.length)return null;
+    return schedule.run(choice.filePaths[0],days);
+  });
+  const due=()=>{if(!backingUp&&library)void schedule.tick().catch(e=>console.warn('定期备份未完成',e.message));};
+  const initial=setTimeout(due,30000),period=setInterval(due,15*60000);
+  app.once('before-quit',()=>{clearTimeout(initial);clearInterval(period);scan?.abort();});
   handle('library:backup',async()=>{
     if(backingUp)throw Error('已有备份正在进行');
     backingUp=true;
@@ -179,6 +213,32 @@ function registerHandlers(){
   handle('library:enrich',()=>library.enrichExisting());
   handle('library:searchBatch',({ids,query})=>searchBatch(library,translationConfig(),ids,query));
   handle('library:searchBlocks',id=>splitLongBlocks(library.blocks(boundedString(id))));
+  const readerRoot=library.root;
+  const stores=(process.platform==='win32'?readerKey(readerRoot):Promise.resolve(safeStorage)).then(key=>{
+    const drafts=readerDrafts(readerRoot,key),session=readerDrafts(readerRoot,key,200,'session'),plans=readerDrafts(readerRoot,key,0,'plans');
+    app.once('before-quit',()=>{drafts.flushAll();session.flushAll();});
+    return {drafts,session,plans};
+  });
+  stores.catch(()=>console.warn('阅读草稿加密暂不可用'));
+  handle('reader:planRead',async id=>(await stores).plans.read(boundedString(id)));
+  handle('reader:planWrite',async(id,plan)=>{
+    id=boundedString(id);
+    const {plans}=await stores;
+    if(plan!==null){
+      const paper=library.get(id);
+      if(!paper||library.inTrash(id))throw Error('文献已移除');
+      plan={from:plan.from,to:plan.to,captions:plan.captions};
+    }
+    return plans.put(id,plan);
+  });
+  handle('reader:resume',async()=>(await stores).session.read('last'));
+  handle('reader:snapshot',async snapshot=>(await stores).session.put('last',snapshot));
+  handle('reader:draftRead',async id=>(await stores).drafts.read(boundedString(id)));
+  handle('reader:draftWrite',async(id,data)=>{
+    id=boundedString(id);
+    if(data!==null&&!library.get(id))throw Error('文献已移除');
+    return (await stores).drafts.put(id,data);
+  });
   handle('library:list',()=>library.list());
   handle('learning:read',()=>library.setting('learningPrefs',{terms:[],threshold:3}));
   handle('learning:write',(input,previous)=>{
@@ -284,10 +344,14 @@ function registerHandlers(){
   handle('library:remove',id=>{boundedString(id);translator?.cancelAll();client.cancelAll();return library.trash(id);});
   handle('library:trashList',()=>library.trashList());
   handle('library:restore',id=>library.restore(boundedString(id)));
-  handle('library:purge',id=>library.purge(boundedString(id)));
+  handle('library:purge',async id=>{id=boundedString(id);
+    if(!library.inTrash(id))throw Error('文献不在回收站');
+    const {drafts,plans}=await stores.catch(()=>({drafts:readerDrafts(readerRoot,safeStorage),plans:readerDrafts(readerRoot,safeStorage,0,'plans')}));
+    await Promise.all([drafts.put(id,null),plans.put(id,null)]);
+    return library.purge(id);});
   handle('parser:reparse-confirm',async id=>{const d=library.get(boundedString(id));const result=await dialog.showMessageBox(win,{type:'question',buttons:['取消','重新解析'],defaultId:0,cancelId:0,message:`重新解析“${d.title}”？`,detail:'会重新提取段落与插图，并按原页、引文和位置重新定位已有标记。无法可靠匹配的标记可在“标记核对”中重新关联。重新解析会覆盖本篇的手动页面纠错。'});return result.response===1;});
   handle('notes:list',id=>library.notes(boundedString(id)));
-  handle('reading:log',tab=>logRows(library,tab));
+  handle('reading:log',(tab,docId)=>logRows(library,tab,docId));
   handle('reading:record',input=>recordPage(library,input));
   handle('notes:list-all',()=>library.allNotes());
   handle('notes:save',note=>library.saveNote(note??{}));
@@ -343,6 +407,10 @@ function registerHandlers(){
     return updates.state;
   });
   handle('models:list',()=>client.models());
+  handle('models:translation-stats',()=>translator.stats());
+  handle('models:translation-budget-status',()=>translator.budgetStatus());
+  handle('models:translation-budget-limit',limit=>translator.setBudgetLimit(limit));
+  handle('models:translation-budget-reset',()=>translator.resetBudget());
   handle('models:cached-translations',id=>{
     return cachedBlocks(library,translationConfig(),splitLongBlocks(library.blocks(boundedString(id))));
   });
@@ -361,7 +429,7 @@ function registerHandlers(){
   handle('auth:usage',()=>shell.openExternal('https://chatgpt.com/settings/usage'));
   handle('auth:acknowledge',()=>chatgpt.acknowledgeWelcome());
   handle('models:revision',input=>revision(library,translationConfig(),input));
-  handle('models:translate',async({docId,blockId,text,requestId,refresh=false})=>{
+  handle('models:translate',async({docId,blockId,text,requestId,refresh=false,automatic=false})=>{
     library.get(boundedString(docId));boundedString(text,16000);
     // 阅读分段（长段按句子拆开）使用 `${原id}~2` 这样的派生 id，校验时回到底层块。
     const blockKey=baseBlockId(blockId);
@@ -369,9 +437,9 @@ function registerHandlers(){
     const edit=blockId&&lookup(overrides(library,translationConfig(),docId),blockId,text);
     if(edit){
       if(refresh)throw Error('该段已有人工修订，请先在修订窗口恢复机器译文。');
-      return {text:edit,cached:true};
+      translator.recordManualHit();return {text:edit,cached:true};
     }
-    return translator.translate({docId,text,requestId,refresh:refresh===true});
+    return translator.translate({docId,text,requestId,refresh:refresh===true,automatic:automatic===true});
   });
   handle('library:highlights',id=>library.highlights(boundedString(id)));
   handle('highlights:align-translation',input=>{
@@ -439,7 +507,7 @@ function registerHandlers(){
   handle('study:preview',input=>studyCards.preview(input));
   handle('study:grade',input=>studyCards.grade(input));
   handle('models:analyze',async(id,force=false)=>{const docId=boundedString(id);const result=await analyzeDocument({library,client},docId,force===true);obsidian.touch(docId);return result;});
-  handle('models:ask',input=>readingQA.ask({docId:boundedString(input?.docId),question:boundedString(input?.question,4000),requestId:boundedString(input?.requestId),excerpt:input?.excerpt,anchor:input?.anchor,page:input?.page}));
+  handle('models:ask',input=>readingQA.ask({docId:boundedString(input?.docId),question:boundedString(input?.question,4000),requestId:boundedString(input?.requestId),excerpt:input?.excerpt,anchor:input?.anchor,page:input?.page,online:input?.online!==false}));
   handle('models:reading-history',id=>readingQA.history(boundedString(id)));
   handle('research:search',question=>collectAcrossLibrary(library,boundedString(question,4000),{matchingOnly:true}));
   handle('research:conversations',()=>research.list());
@@ -572,7 +640,7 @@ async function start(){
     fetcher:(url,options)=>electronGitHubFetch(net,url,options),
     changed:state=>{if(win&&!win.isDestroyed())win.webContents.send('updates:changed',state);}
   });
-  translator=new TranslationService({library,client,getConfig:translationConfig});
+  translator=new TranslationService({library,client,getConfig:translationConfig,onBudgetChange:status=>{if(win&&!win.isDestroyed())win.webContents.send('models:translation-budget-changed',status);}});
   translationHighlights=new TranslationHighlightService({library,client});
   obsidian=new ObsidianSync({library,translator});
   research=new ResearchService({library,client,fetcher:(url,options)=>net.fetch(url,options)});

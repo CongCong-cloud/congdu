@@ -1,3 +1,4 @@
+import {suggestions} from './translation-check.mjs';
 import {suggest,previewMerge} from './catalog-review.mjs';
 import {duplicateGroups,metadata} from '../electron/library-index.mjs';
 import {batches,extractRows,comparisons} from './evidence-core.mjs';
@@ -109,13 +110,16 @@ export function fullSearch(open){
   const form=el('form','',flex+'flex-wrap:nowrap;margin-top:14px');
   const submit=button('搜索',()=>{});submit.type='submit';form.append(input,submit);d.insertBefore(form,msg);
   input.focus();msg.textContent='在本机已解析的文献和已缓存的译文中查找。';
+  const scope=el('div','',flex+'margin:12px 0;font-size:13px');
+  scope.role='group';scope.setAttribute('aria-label','检索结果类型');
+  d.insertBefore(scope,msg);
   let epoch=0;
   d.addEventListener('close',()=>epoch++);
   form.onsubmit=async e=>{
     e.preventDefault();const key=input.value.trim().toLowerCase(),run=++epoch;
-    body.replaceChildren();if(!key){msg.textContent='请输入关键词';return;}
-    let count=0,errors=0;
-    const pending=[];
+    scope.replaceChildren();body.replaceChildren();if(!key){msg.textContent='请输入关键词';return;}
+    let errors=0;
+    const hits={'文献':[],'笔记':[],'原文':[],'译文':[]};
     function renderHit(doc,kind,value,index,page,block){
       const row=button('',()=>{d.close();open(doc,page,block);});
       row.style.cssText+=';display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin:8px 0';
@@ -135,21 +139,40 @@ export function fullSearch(open){
         if(run!==epoch)return;
         errors+=batch.errors;
         for(const [id,...hit] of batch.hits){
-          const args=[lookup.get(id),...hit];
-          if(++count<=120)renderHit(...args);else pending.push(args);
+          if(lookup.has(id)&&hits[hit[0]])hits[hit[0]].push([lookup.get(id),...hit]);
         }
       }
       if(run!==epoch)return;
-      if(pending.length){
-        const more=button('',()=>{
+      const groups={全部:Object.values(hits).flat(),...hits};
+      function display(name){
+        body.replaceChildren();
+        const list=groups[name];
+        for(const item of scope.children){
+          const current=item.dataset.group===name;
+          item.setAttribute('aria-pressed',String(current));
+          item.style.background=current?'var(--choice)':'transparent';
+          item.style.fontWeight=current?'600':'400';
+        }
+        let cursor=0;
+        const more=button('',append);
+        function append(){
           more.remove();
-          for(const args of pending.splice(0,120))renderHit(...args);
-          update();
-        });
-        function update(){if(pending.length){more.textContent='继续显示 '+Math.min(120,pending.length)+' 条（剩余 '+pending.length+' 条）';body.append(more);}}
-        update();
+          const end=Math.min(cursor+120,list.length);
+          while(cursor<end)renderHit(...list[cursor++]);
+          const left=list.length-cursor;
+          if(left){more.textContent='继续显示 '+Math.min(120,left)+' 条（剩余 '+left+' 条）';body.append(more);}
+        }
+        append();
+        msg.textContent='找到 '+list.length+' 条结果'+(errors?'，有 '+errors+' 篇未能完整检索':'');
       }
-      msg.textContent='找到 '+count+' 条结果'+(errors?'，有 '+errors+' 篇未能完整检索':'');
+      for(const [name,list] of Object.entries(groups)){
+        const item=button(name+' '+list.length,()=>display(name));
+        item.dataset.group=name;
+        item.disabled=!list.length;
+        item.style.padding='5px 9px';
+        scope.append(item);
+      }
+      display('全部');
     }catch(error){if(run===epoch)msg.textContent=error.message;}
   };
 }
@@ -513,8 +536,9 @@ export async function evidence(open,desktop=false){
   if(selected().length)grid();else pick();
 }
 
-export async function learningTools(open){
+export async function learningTools(open,blocks=[],hooks={}){
   const {d,msg,body}=dialog('术语与复习');
+  if(hooks.onClose)d.addEventListener('close',hooks.onClose,{once:true});
   d.style.background='Canvas';d.style.color='CanvasText';d.style.colorScheme='light dark';
   let prefs;
   try{prefs=await call('learningRead');}catch(e){msg.textContent=e.message;return;}
@@ -522,7 +546,7 @@ export async function learningTools(open){
   const actions=()=>el('div','',flex+'margin:10px 0');
   async function apply(next,render){
     d.inert=true;
-    try{await call('learningWrite',next,prefs);prefs=await call('learningRead');render();msg.textContent='已保存在本机。';}
+    try{const before=JSON.stringify(prefs.terms);await call('learningWrite',next,prefs);prefs=await call('learningRead');if(JSON.stringify(prefs.terms)!==before)hooks.onTermsChanged?.();render();msg.textContent='已保存在本机。';}
     catch(e){msg.textContent=e.message;}finally{d.inert=false;}
   }
   function glossary(){
@@ -547,6 +571,17 @@ export async function learningTools(open){
         index=i;[source.value,target.value]=pair;save.textContent='保存修改';source.focus();
       }),button('删除',e=>e.currentTarget.replaceWith(button('确认删除',()=>apply({...prefs,terms:prefs.terms.filter((_,j)=>i!==j)},glossary),true)),true));
       list.append(row);
+    }
+    if(blocks.length){
+      const select=field('select','本文术语候选','');
+      const candidates=suggestions(blocks).filter(([term])=>!prefs.terms.some(([word])=>word.toLowerCase()===term.toLowerCase()));
+      select.append(new Option(candidates.length?'本文缩写与专名 · 选择后可改译法或原样保留':'暂无新候选',''));
+      for(const [term,full] of candidates)select.append(new Option(full?term+' · '+full:term,term));
+      select.onchange=()=>{
+        if(!select.value)return;
+        index=-1;source.value=target.value=select.value;save.textContent='保存术语';target.focus();
+      };
+      body.append(select);
     }
     body.append(source,target,bar,el('small','本机术语 · '+prefs.terms.length+' 条'),list);
   }
@@ -725,4 +760,3 @@ async function mergeDialog(docs){
   }
   select.onchange=render;render();
 }
-

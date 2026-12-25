@@ -8,5 +8,7 @@ import './appearance.css';
 import './polish.css';
 import './library-folders.css';
 import './workspace-tools.css';
+import './studio.css';
+import './design-tokens.css';
 initializeAppearance();
 createRoot(document.getElementById('root')!).render(<App/>);

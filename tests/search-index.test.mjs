@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import {Library} from '../electron/library.mjs';
+import {initRevisions,revision} from '../electron/revisions.mjs';
+import {fingerprint,possible} from '../electron/search-index.mjs';
+import {searchBatch} from '../electron/search-batch.mjs';
+import {cacheKey} from '../electron/models.mjs';
+const config={provider:'local',model:'demo',baseUrl:'http://127.0.0.1:18000',target:'简体中文'};
+test('filters never exclude short or non-ASCII substrings',()=>{
+  const text='Abc 参照说明ΩΔ中文👓ä.12'.toLowerCase();
+  for(const n of [1,500,2000,8000]){
+    const bits=fingerprint([text.repeat(n)]);
+    for(let i=0;i<text.length;i++)for(let j=i+1;j<=text.length;j++)assert.ok(possible(text.slice(i,j),bits));
+  }
+});
+test('persistent filters and hot rows follow edits, shared translations, changes of language and trash',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'congdu-index-'));
+  let db=await Library.open(root);
+  t.after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true});});
+  initRevisions(db);
+  const {id}=db.importFile('assets/reading-guide.pdf');
+  const block=text=>[{page:1,text,kind:'text',bbox:[0,0,1,1]}];
+  const search=async(q,c=config)=>{
+    const result=await searchBatch(db,c,[id],q);
+    assert.equal(result.errors,0);return result.hits.map(h=>h[1]);
+  };
+  db.saveBlocks(id,block('UniqueSeed'),1);
+  assert.deepEqual(await search('UniqueSeed'),['原文']);
+  db.close();db=await Library.open(root);initRevisions(db);
+  assert.ok(db.one('SELECT token FROM search_filter_v1 WHERE doc_id=?',[id]));
+  const orig=db.blocks;
+  db.blocks=()=>{throw Error('must skip block parsing');};
+  assert.deepEqual(await search('missinglongphrase'),[]);
+  db.blocks=orig;
+  db.saveBlocks(id,block('differentphrase'),1);
+  assert.deepEqual(await search('differentphrase'),['原文']);
+  assert.deepEqual(await search('UniqueSeed'),[]);
+  const other='Other';
+  db.db.run('INSERT INTO documents(id,hash,title,filename,created) VALUES(?,?,?,?,?)',[other,other,other,other,'2026']);
+  db.saveBlocks(other,block('unrelated'),1);
+  await searchBatch(db,config,[other],'unrelated');
+  const unrelated=()=>db.one('SELECT token FROM search_filter_v1 WHERE doc_id=?',[other]).token;
+  const token=unrelated();
+  db.cacheSet(cacheKey(config,'differentphrase'),other,'匹配译文');
+  assert.equal(unrelated(),token);
+  assert.deepEqual(await search('匹配译文'),['译文']);
+  assert.deepEqual(await search('匹配译文',{...config,target:'French'}),[]);
+  assert.deepEqual(await search('匹配译文'),['译文']);
+  const input={docId:id,blockId:db.blocks(id)[0].id,source:'differentphrase'};
+  revision(db,config,{...input,expected:'匹配译文',value:'人工修订'});
+  assert.deepEqual(await search('人工修订'),['译文']);
+  assert.deepEqual(await search('匹配译文'),[]);
+  revision(db,config,{...input,expected:'人工修订',value:null});
+  assert.deepEqual(await search('匹配译文'),['译文']);
+  db.saveNote({doc_id:id,content:'新笔记内容',quote:'',page:1,color:'yellow'});
+  assert.deepEqual(await search('新笔记'),['笔记']);
+  db.db.run('DELETE FROM notes WHERE doc_id=?',[id]);
+  assert.deepEqual(await search('新笔记'),[]);
+  db.db.run('UPDATE documents SET title=? WHERE id=?',['新的标题',id]);
+  assert.deepEqual(await search('新的标题'),['文献']);
+  db.trash(id);assert.deepEqual(await search('differentphrase'),[]);
+  db.restore(id);assert.deepEqual(await search('differentphrase'),['原文']);
+  db.trash(id);db.purge(id);assert.equal(db.one('SELECT token FROM search_filter_v1 WHERE doc_id=?',[id]),null);
+});

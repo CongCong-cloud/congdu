@@ -74,3 +74,58 @@
 :root[data-appearance=dark] .reader-top .more-sheet button{background:transparent;color:var(--text)}
 :root[data-appearance=dark] .reader-top .more-sheet button:hover{background:var(--choice)}
 :root[data-appearance=dark] dialog::backdrop{background:#050913aa}
+.resume-reading{display:flex;gap:8px;align-items:center;min-width:0;color:var(--accent);background:var(--choice);font-size:12px;padding:6px 12px;border-radius:8px;margin:0 12px;white-space:nowrap}
+.resume-reading span{max-width:min(20vw,280px);text-overflow:ellipsis;overflow:hidden;color:var(--secondary-text)}
+.resume-reading:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.draft-status{color:var(--accent);white-space:nowrap}
+@media(max-width:1190px){.resume-reading span{display:none}}
+.paper-table .library-next{grid-column:1/-1;padding:14px;width:100%;text-align:center}
+.reflow-block.translation-folded>:is(.inline-translation,.translation-review):not([data-paper-find-match]){display:none!important}
+.app-shell:has(.paper-find) .fold-translation{display:none}
+.reflow-block:has(>.inline-translation):is(:hover,:focus-within)>.inline-translation{box-shadow:inset 3px 0 var(--accent)}
+.reflow-block:has(>.inline-translation):is(:hover,:focus-within)>p{outline:1px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:4px;border-radius:4px}
+
+:root[data-appearance] .library-content .paper-table[data-virtual=true] .paper-row{height:132px;min-height:0;box-sizing:border-box}
+:root[data-appearance] .library-content .paper-table.paper-grid[data-virtual=true] .paper-row{height:192px}
+
+select[aria-label="双语显示"]{background:var(--choice);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 6px}
+.reading-area[data-language="原文"] :is(.inline-translation,.translation-review,.fold-translation):not([data-paper-find-match]),
+.reading-area[data-language="纯译文"] :is(.reflow-block,.figure-caption):has(>.inline-translation)>p:not(.inline-translation,[data-paper-find-match]),
+.reading-area[data-language="纯译文"] .fold-translation{display:none!important}
+.reading-area[data-language="纯译文"] .reflow-block.translation-folded>.inline-translation{display:block!important}
+::highlight(congdu-sentence){background-color:rgba(43,175,168,.23)}
+
+.jump-buttons{display:flex;flex:none;gap:2px}
+.desk-bar .jump-buttons button{font-size:19px;line-height:1;padding:3px 6px}
+.reading-style{border:0;display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:8px 0;margin:0}
+.reading-style label{display:grid;gap:4px}
+.reading-style select{padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:inherit}
+.reading-area[data-width] .reflow-scroll .reflow-document{max-width:var(--read-width)!important}
+.reading-area[data-spacing] .reflow-block:not(.title,.heading,.byline) :is(p,.inline-translation){line-height:var(--read-spacing)!important}
+.reading-area[data-font] .reflow-block:not(.title,.heading,.byline) p{font-family:var(--read-font)!important}
+
+.desk-bar{overflow-x:auto;scrollbar-width:thin}
+
+.reading-style .width-range{flex:1 1 62%;gap:0}
+.reader-options .width-range input{padding:0;height:24px;accent-color:var(--accent);cursor:ew-resize}
+.reading-style .follow-paragraph{display:flex;align-items:center;padding-bottom:4px}
+.reading-style small{flex-basis:100%;color:var(--secondary-text)}
+.reflow-scroll:has(.width-grips){scroll-behavior:auto}
+.width-grips{position:sticky;top:45%;height:0;z-index:6;pointer-events:none;user-select:none}
+.width-grips button{position:absolute;top:-30px;width:16px;height:60px;padding:0;border:0;border-radius:8px;cursor:ew-resize;touch-action:none;pointer-events:auto;background:transparent;display:grid;place-items:center}
+.width-grips button:first-child{right:100%}
+.width-grips button:nth-child(2){left:100%}
+.width-grips button::after{content:'';height:38px;width:4px;border-radius:4px;background:var(--secondary-text,#8495ac);opacity:.42}
+.width-grips button:is(:hover,:focus-visible,:active)::after,.width-grips:has(output) button::after{background:var(--accent,#5251b8);opacity:1}
+.width-grips output{position:absolute;left:50%;transform:translate(-50%,-50%);font:600 13px system-ui;color:white;background:#34395b;border-radius:20px;padding:6px 15px}
+.reading-area[data-focus-paragraph] .reflow-block:hover{box-shadow:inset 3px 0 var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface))!important;border-radius:6px}
+
+.reading-behavior{margin-top:14px;border-top:1px solid var(--border);padding-top:10px}
+.reader-options{max-height:86vh;overflow-y:auto}
+.main-area[data-bars-hidden] :is(.reader-top,.desk-bar){display:none!important}
+.restore-bars{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:40;border:1px solid var(--border);border-top:0;border-radius:0 0 9px 9px;padding:3px 13px;color:var(--secondary-text);background:var(--surface);font-size:12px;opacity:.82}
+.reflow-document .reflow-block[data-paired=yes]:not(.translation-folded)>:is(p,.inline-translation){padding:0;margin:0;background:transparent;border:0}
+.reflow-block[data-paired=yes] .sentence-line{display:block;white-space:pre-wrap;cursor:text;padding:3px 10px;overflow-wrap:anywhere}
+.reflow-block[data-paired=yes] .inline-translation .sentence-line{border-left:2px solid var(--accent);background:var(--subtle);border-radius:0 6px 6px 0;margin:2px 0 13px}
+.reflow-block[data-paired=fallback]:not(.translation-folded)>.inline-translation:before{content:'句数不同 · 整段对照';display:block;font:12px/1.7 system-ui;color:var(--secondary-text)}
+.sentence-line[data-linked]{background:var(--choice)!important;box-shadow:inset 3px 0 var(--accent)}

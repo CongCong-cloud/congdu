@@ -1,0 +1,40 @@
+import {_electron} from 'playwright';
+import {Library} from '../electron/library.mjs';
+import {launchEnv} from './launch-env.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'congdu-care-ui-'));
+const data=path.join(root,'lib'),original=path.resolve('assets/reading-guide.pdf');
+const library=await Library.open(data);
+const {id}=library.importFile(original);
+library.saveBlocks(id,[{page:1,kind:'text',text:'Test',bbox:[0,0,1,1]}],3);
+const pdf=library.file(id);
+library.close();fs.unlinkSync(pdf);
+const app=await _electron.launch({executablePath:process.env.PAPERDESK_TEST_EXECUTABLE,env:{...launchEnv(data),CONGDU_DATA_DIR:data,CONGDU_CONNECTOR_PORT:'0'}});
+const page=await app.firstWindow();page.setDefaultTimeout(8000);
+const btn=name=>page.getByRole('button',{name,exact:true});
+const choose=file=>app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},file);
+const shot=name=>page.screenshot({path:path.join(process.env.PAPERDESK_SCREENSHOTS,name+'.png')});
+try{
+  await btn('文献库维护').click();
+  await btn('快速检查').click();await btn('找回原文件').waitFor();
+  await shot('missing-pdf');
+  await choose(original);await btn('找回原文件').click();
+  await page.getByText(/原 PDF 已按校验值找回/).waitFor();
+  assert.deepEqual(fs.readFileSync(pdf),fs.readFileSync(original));
+  await btn('完整校验').click();
+  await page.getByText(/共 1 篇，需关注 0 篇/).waitFor();
+  await choose(root);await btn('选择目录并启用').click();
+  await page.getByText(/首份备份已完成校验/).waitFor();
+  await shot('backup-enabled');
+  const status=await page.evaluate(()=>window.paperdesk.careStatus());
+  assert.equal(status.data.days,7);
+  assert.ok(fs.existsSync(path.join(status.data.lastPath,'manifest.json')));
+  await page.reload();await btn('文献库维护').click();
+  await btn('停用备份').click();await page.getByText(/已停用，现有备份保留/).waitFor();
+  assert.ok(fs.existsSync(path.join(status.data.lastPath,'manifest.json')));
+  console.log(JSON.stringify({restore:true,sha256:true,initialBackup:true,disablePreservesCopy:true}));
+}catch(error){await shot('care-error');throw error;}
+finally{await app.close();}

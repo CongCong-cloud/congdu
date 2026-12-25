@@ -1,20 +1,35 @@
+import {ReadingRail} from './ReadingRail';
+import {ReadingProgress} from './ReadingProgress';
+import {QuestionPresets} from './QuestionPresets';
+import {SelectedTranslationDialog} from './SelectedTranslationDialog';
+import {normalizeAssistantTab,restoreReadingSearchChoice} from './reading-assistant.mjs';
+import {PageNumber,readStyle,styleVars,type TextStyle} from './ReadingStyle';
+import {FigureShelf} from './FigureShelf';
+import {pairSentence,clearPair} from './sentence-pair';
+import {ContinueReading,type Session} from './ReaderSession';
+import {SmartFilter,type Rule} from './SmartFilter';
+import {ruleMatches} from './catalog-review.mjs';
+import {LibraryCare} from './LibraryCare';
 import {ReadingDesk} from './ReadingDesk';
 import {BusyLine,FocusButton,LibraryDisplay,MoreTools} from './WorkspaceTools';
-import {PaperOutline} from './PaperOutline';
+import type {OutlineItem} from './PaperOutline';
 import {ReadingLog} from './ReadingLog';
 import {PaperFind} from './PaperFind';
 import {ReaderControls,type Plan} from './ReaderControls';
-import {translatableBlock,orderColumns,batchItems} from './reader-helpers.mjs';
-import {TranslationCheck} from './TranslationCheck';
+import {translatableBlock,orderColumns,batchItems,prioritize} from './reader-helpers.mjs';
+import {TranslationUsage} from './TranslationUsage';
+import {WorkspaceHero,EmptyLibraryArt} from './WorkspaceHero';
+import {isAutoBudgetPause,AUTO_BUDGET_MESSAGE} from '../electron/translation-budget.mjs';
+import {normalizePrefetch} from './auto-translation.mjs';
 import {catalogText} from "../electron/library-index.mjs";
 import {classify,editTranslation,catalogCheck,openBin,offerUndo,fullSearch,evidence,learningTools} from './library-tools.mjs';
 import {ReadingToolsDialog,type ReviewItem} from './ReadingToolsDialog';
 import {DeviceSyncDialog} from './DeviceSync';
 import {ConnectorDialog,CaptureDetails} from './Connector';
-import {useEffect,useMemo,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent} from 'react';
 import type {PDFDocumentProxy,PDFPageProxy} from 'pdfjs-dist';
 import {BookOpen,Library,Star,Clock3,Settings2,Plus,Search,ArrowUpRight,FileText,ChevronLeft,ChevronRight,AlignLeft,Columns2,Languages,MessageSquare,StickyNote,Download,Trash2,X,Check,LoaderCircle,Link2,RefreshCw,ArrowUp,Minus,ScanText,Pencil,Undo2,Eraser,FolderPlus,Folder,FolderOpen,BookMarked,ShieldCheck,ChevronDown,PanelLeftClose,PanelLeftOpen,LogIn,Sparkles} from 'lucide-react';
-import {api,groupHighlights,type HighlightSpan,type Paper,type Block,type Note,type LibraryNote,type ResearchAnswerLink,type Vocab,type Settings,noteTurnId,type ReadingAnswer,type ReadingTurn,type QuestionAnchor,type AuthStatus,type ModelOption,type RememberedProvider,type Collection} from './types';
+import {api,groupHighlights,type HighlightSpan,type Paper,type Block,type Note,type LibraryNote,type ResearchAnswerLink,type Vocab,type Settings,type AutoBudgetStatus,noteTurnId,type ReadingAnswer,type ReadingTurn,type QuestionAnchor,type AuthStatus,type ModelOption,type RememberedProvider,type Collection} from './types';
 import {LibraryNotes} from './LibraryNotes';
 import {Study,StudyCardEditor,type StudyDraft,type StudySelection,type StudySource} from './Study';
 import {waitForStudyQuote} from './study-location';
@@ -23,7 +38,7 @@ import {AppearanceButton,useAppearance} from './Appearance';
 import {BatchFolderBar,LibraryFolders,folderName,inFolder,usePaperSelection,type LibraryFolder} from './LibraryFolders';
 import {ZoteroImport,type ZoteroDraft} from './ZoteroImport';
 import {Updates} from './Updates';
-import {loadPdf} from './pdf';
+import {loadPdf,readPdfText} from './pdf';
 import {extractPage} from './extract.mjs';
 import {detectTables,outsideTables} from './table-regions.mjs';
 import {extractPageImages} from './figures.mjs';
@@ -35,7 +50,7 @@ import {classifyDocumentPages,DOCUMENT_LAYOUT_PARSER} from '../electron/document
 import {SelectionLayer,type Picked,type MenuSpot} from './SelectionLayer';
 import {AnswerBody} from './AnswerBody';
 import {layoutPageWithVisuals,outsideFigures} from './visual-order.mjs';
-import {capturePosition,restorePosition,type ReadingPosition,type ReadingMode} from './reading-position';
+import {capturePosition,restorePosition,capturePdfPoint,pointVisible,pointFromBlock,pointFromPosition,targetPage as readingTargetPage,type SourcePoint,type ReadingPosition,type ReadingMode} from './reading-position';
 import {selectedReadingSegments} from './selection-ranges';
 import type {InkStroke} from './InkCanvas';
 
@@ -43,7 +58,7 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:'操作失败，请重
 
 type LayoutPageText={page:number;width:number;height:number;items:Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items']};
 type Toast={message:string;error?:boolean};
-type Tab='translate'|'notes'|'chat';
+type Tab='notes'|'chat';
 
 type ObsConfig={enabled:boolean;vault:string;folder:string;vocabLibrary?:string};
 
@@ -131,7 +146,7 @@ export default function App(){
   const paperRemovals=useRef(new Set<string>());
   const [papers,setPapers]=useState<Paper[]>([]),[appVersion,setAppVersion]=useState(''),[collections,setCollections]=useState<Collection[]>([]),[collectionFilter,setCollectionFilter]=useState('all'),[assignFor,setAssignFor]=useState<string|null>(null),[active,setActive]=useState<Paper|null>(null),[pdf,setPdf]=useState<PDFDocumentProxy|null>(null),[blocks,setBlocks]=useState<Block[]>([]),[notes,setNotes]=useState<Note[]>([]);
   const [deviceSyncOpen,setDeviceSyncOpen]=useState(false);
-  const [view,setView]=useState<'library'|'research'|'notes'|'study'>('library'),[page,setPage]=useState(1),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'pdf'|'reflow'>('pdf'),[tab,setTab]=useState<Tab>('translate'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[captureInfo,setCaptureInfo]=useState<Paper|null>(null),[connectorOpen,setConnectorOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[settings,setSettings]=useState<Settings|null>(null),[rightOpen,setRightOpen]=useState(true);
+  const [view,setView]=useState<'library'|'research'|'notes'|'study'>('library'),[page,setPage]=useState(1),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'pdf'|'reflow'>('pdf'),[tab,setTab]=useState<Tab>('chat'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[captureInfo,setCaptureInfo]=useState<Paper|null>(null),[connectorOpen,setConnectorOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[settings,setSettings]=useState<Settings|null>(null),[rightOpen,setRightOpen]=useState(true);
   const [studyDraft,setStudyDraft]=useState<StudyDraft|null>(null),[studySaving,setStudySaving]=useState(false);
   const [chapterOpen,setChapterOpen]=useState(false);
   const [zoteroDraft,setZoteroDraft]=useState<ZoteroDraft|null>(null),[loadingZotero,setLoadingZotero]=useState(false);
@@ -140,6 +155,8 @@ export default function App(){
   const answerNoteSaving=useRef(false);
   const [noteSearch,setNoteSearch]=useState(''),[noteDocument,setNoteDocument]=useState('');
   const [questionAnchor,setQuestionAnchor]=useState<QuestionAnchor|null>(null);
+  const [readingSearchChoice,setReadingSearchChoice]=useState<'default'|'disabled'>('default'),[translationOpen,setTranslationOpen]=useState(false),[translationStatus,setTranslationStatus]=useState('');
+  const readingOnline=readingSearchChoice!=='disabled';
   const [questionFocus,setQuestionFocus]=useState<{id:string}|null>(null);
   function openQuestion(id:string){setRightOpen(true);setTab('chat');setQuestionFocus({id});}
   const [selected,setSelected]=useState<Block|null>(null),[quote,setQuote]=useState(''),[translations,setTranslations]=useState<Record<string,string>>({}),[translation,setTranslation]=useState(''),[noteText,setNoteText]=useState(''),[question,setQuestion]=useState(''),[chat,setChat]=useState<ReadingTurn[]>([]),[answerExcerpt,setAnswerExcerpt]=useState(''),[busy,setBusy]=useState(''),[task,setTask]=useState<{id:string;type:'translate'|'chat'}|null>(null),[toast,setToast]=useState<Toast|null>(null),[parserReady,setParserReady]=useState(false);
@@ -182,8 +199,13 @@ export default function App(){
   },[active?.id,pdf,finding]);
   const [pausedPlan,setPausedPlan]=useState<Plan|null>(null);
   const currentPlan=useRef<Plan|null>(null);
-  const reflowJob=useRef<{requests:Set<string>;cancelled:boolean;automatic:boolean;queue:Block[];activeBlocks:Set<string>}|null>(null),translationEpoch=useRef(0);
+  const reflowJob=useRef<{requests:Set<string>;cancelled:boolean;automatic:boolean;batch:boolean;queue:Block[];activeBlocks:Set<string>;doneBlocks:Set<string>}|null>(null),translationEpoch=useRef(0);
   const [autoTranslate,setAutoTranslate]=useState(()=>{try{return localStorage.getItem('congdu.autoTranslate')!=='off';}catch{return true;}});
+  const [prefetch,setPrefetch]=useState(()=>{try{return normalizePrefetch(localStorage.getItem('congdu.prefetch'));}catch{return 4;}});
+  const [autoBudget,setAutoBudget]=useState<AutoBudgetStatus>({limit:0,used:0,exhausted:false,revision:-1});
+  const budgetRef=useRef(autoBudget);
+  const [discarded,setDiscarded]=useState(0),[reloadingCache,setReloadingCache]=useState(false),[termsOpen,setTermsOpen]=useState(false);
+  const cacheReloadTicket=useRef(0);
   const [toolsWidth,setToolsWidth]=useState(()=>{try{const value=Number(localStorage.getItem('congdu.toolsWidth'));return value>=260&&value<=560?value:340;}catch{return 340;}});
   function startResize(event:ReactPointerEvent<HTMLDivElement>){
     event.preventDefault();
@@ -196,9 +218,18 @@ export default function App(){
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
   }
   const [inkOn,setInkOn]=useState(false),[inkColor,setInkColor]=useState('#e0483d'),[inkWidth]=useState(3),[inkStrokes,setInkStrokes]=useState<InkStroke[]>([]);
+  function clearAutoQueue(){const job=reflowJob.current;if(!job?.automatic||!job.queue.length)return;const count=job.queue.length;job.queue=[];setDiscarded(n=>n+count);setReflowTask(t=>t?.automatic?{...t,total:t.done+job.activeBlocks.size}:t);}
+  useEffect(()=>{
+    let alive=true;
+    const accept=(next:AutoBudgetStatus)=>{if(!alive||next.revision<=budgetRef.current.revision)return;budgetRef.current=next;setAutoBudget(next);if(next.exhausted)clearAutoQueue();};
+    const off=window.paperdesk.onTranslationBudget(accept);
+    void api<AutoBudgetStatus>('translationBudgetStatus').then(accept).catch(()=>{});
+    return()=>{alive=false;off?.();};
+  },[]);
+  function changePrefetch(value:number){clearAutoQueue();const next=normalizePrefetch(value);setPrefetch(next);try{localStorage.setItem('congdu.prefetch',String(next));}catch{}}
   function changeAutoTranslate(enabled:boolean){setAutoTranslate(enabled);if(!enabled&&reflowJob.current?.automatic)stopReflow();}
   useEffect(()=>{try{localStorage.setItem('congdu.autoTranslate',autoTranslate?'on':'off');}catch{}},[autoTranslate]);
-  useEffect(()=>{if((mode!=='reflow'||settingsOpen)&&reflowJob.current?.automatic)stopReflow();},[mode,settingsOpen]);
+  useEffect(()=>{if((mode!=='reflow'||settingsOpen||finding||termsOpen||reloadingCache)&&reflowJob.current?.automatic)stopReflow();},[mode,settingsOpen,finding,termsOpen,reloadingCache]);
   const [draggingFiles,setDraggingFiles]=useState(false),[importing,setImporting]=useState(false);
   const dragDepth=useRef(0),importLock=useRef(false);
   useEffect(()=>{
@@ -226,6 +257,12 @@ export default function App(){
   function dragEnter(event:DragEvent){event.preventDefault();if(event.dataTransfer.types.includes('Files')){dragDepth.current++;setDraggingFiles(true);}}
   function dragLeave(event:DragEvent){event.preventDefault();dragDepth.current=Math.max(0,dragDepth.current-1);if(!dragDepth.current)setDraggingFiles(false);}
   function dropFiles(event:DragEvent){event.preventDefault();dragDepth.current=0;setDraggingFiles(false);const files=Array.from(event.dataTransfer.files);if(files.length)importPapers(files);}
+  function reloadCurrentTranslations(){
+    stopReflow();setTranslations({});setTranslationErrors({});setTranslation('');find(false);
+    const docId=activeRef.current,ticket=++cacheReloadTicket.current;setReloadingCache(!!docId);
+    if(!docId)return;
+    void api<Record<string,string>>('cachedTranslations',docId).then(cache=>{if(ticket===cacheReloadTicket.current&&activeRef.current===docId)setTranslations(cache);}).catch(e=>{if(ticket===cacheReloadTicket.current&&activeRef.current===docId)notify('重新读取译文缓存失败：'+errorText(e),true);}).finally(()=>{if(ticket===cacheReloadTicket.current)setReloadingCache(false);});
+  }
   function stopReflow(){translationEpoch.current++;const job=reflowJob.current;if(job){job.cancelled=true;for(const id of job.requests)api('cancel',id).catch(()=>{});}reflowJob.current=null;setReflowTask(null);}
   function notify(message:string,error=false){setToast({message,error});clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(null),error?7500:3500);}
   async function refresh(){
@@ -265,7 +302,7 @@ export default function App(){
       setBusy(`正在提取全文 ${p} / ${loaded.numPages}`);
       let snapshot=textCache[p];
       if(!snapshot){
-        const sheet=await loaded.getPage(p),viewport=sheet.getViewport({scale:1}),content=await sheet.getTextContent();
+        const sheet=await loaded.getPage(p),viewport=sheet.getViewport({scale:1}),content=await readPdfText(sheet,loaded);
         snapshot={page:p,width:viewport.width,height:viewport.height,items:content.items};
         if(generation!==openGeneration.current)return;
         await api('saveLayoutText',paper.id,snapshot).catch(error=>console.warn('page text cache write failed',error));
@@ -386,16 +423,48 @@ export default function App(){
     }catch(e){notify('备份失败 · '+errorText(e),true);}
     finally{setBackingUp(false);}
   }
-  const drafts=useRef(new Map<string,{noteText:string,selected:Block|null,quote:string,question:string,questionAnchor:QuestionAnchor|null,answerExcerpt:string}>());
+  const [noteAnchor,setNoteAnchor]=useState<{block:Block|null,quote:string,page:number}|null>(null);
+  const noteSource=noteAnchor??{block:selected,quote,page:selected?.page??page};
+  type ReaderDraft={notePage?:number,noteText:string,selected:Block|null,quote:string,question:string,questionAnchor:QuestionAnchor|null,answerExcerpt:string,online?:boolean,onlineChoice?:'default'|'disabled'};
+  const drafts=useRef(new Map<string,ReaderDraft>());
+  const [resume,setResume]=useState<Session|null>(null);
+  const [draftStatus,draftLabel]=useState('');
+  const draftRevision=useRef(0),unreadable=useRef(new Set<string>());
+  const sending=useRef('');
+  useLayoutEffect(()=>{
+    const id=active?.id;
+    if(!id||activeRef.current!==id)return;
+    const revision=++draftRevision.current;
+    const text=question||sending.current;
+    const hasDraftContent=!!(noteText||text||questionAnchor||answerExcerpt);
+    const data=hasDraftContent||readingSearchChoice==='disabled'?
+      {noteText,notePage:noteText?noteSource.page:undefined,selected:noteText?noteSource.block:null,quote:noteText?noteSource.quote:'',question:text,questionAnchor,answerExcerpt,online:readingOnline,onlineChoice:readingSearchChoice}:null;
+    const old=drafts.current.get(id);
+    if(data)drafts.current.set(id,data);else drafts.current.delete(id);
+    if(!data&&!old){draftLabel('');return;}
+    if(unreadable.current.has(id)){draftLabel('草稿读取失败，仅本次会话保留');return;}
+    draftLabel(hasDraftContent?'正在暂存…':'');
+    api('readerDraftWrite',id,data).then(()=>{
+      if(revision===draftRevision.current)draftLabel(hasDraftContent?'草稿已暂存':'');
+    }).catch(()=>{if(revision===draftRevision.current){draftLabel('暂存失败');notify('草稿未能写入本机，请及时保存笔记或复制输入内容。',true);}});
+  },[active?.id,noteText,noteAnchor,selected,quote,question,questionAnchor,answerExcerpt,readingSearchChoice,task?.id]);
   const recentPages=useRef(new Map<string,number>());
-  function rememberDraft(){
-    if(!active)return;
-    if(noteText||question||questionAnchor||answerExcerpt)drafts.current.set(active.id,{noteText,selected,quote,question,questionAnchor,answerExcerpt});
-    else drafts.current.delete(active.id);
-  }
-  async function openPaper(paper:Paper,targetPage?:number){
-    showError('');focusReading(false);find(false);setPausedPlan(null);currentPlan.current=null;rememberDraft();setPick(null);setPickMenu(null);
-    const draft=drafts.current.get(paper.id);
+  async function openPaper(paper:Paper,targetPage?:number,session?:Session,forcePdf=false){
+    const generation=++openGeneration.current;
+    let draft=drafts.current.get(paper.id);
+    if(!draft&&(!paper.source_type||paper.source_type==='pdf')){
+      try{draft=await api<ReaderDraft>('readerDraftRead',paper.id);unreadable.current.delete(paper.id);}
+      catch{unreadable.current.add(paper.id);notify('未能读取上次草稿，已保留原文件。',true);}
+      if(generation!==openGeneration.current)return;
+    }
+    sending.current='';
+    setResume(session??null);
+    setTab(session?normalizeAssistantTab(session.tab):draft?.noteText?'notes':'chat');
+    if(session){setRightOpen(session.tools);}
+    else if(draft&&!targetPage&&!active){setRightOpen(true);}
+    setReadingSearchChoice(restoreReadingSearchChoice(draft));setTranslationOpen(false);setTranslationStatus('');
+    showError('');focusReading(false);find(false);setPausedPlan(null);currentPlan.current=null;setPick(null);setPickMenu(null);
+
     if(active){
       // A tab switch can occur during the 600 ms layout stabilization window.
       // Capture the visible reader before replacing it, including its current mode.
@@ -404,21 +473,28 @@ export default function App(){
     }
     let position:ReadingPosition|null=null;
     try{position=JSON.parse(localStorage.getItem('congdu.position.'+paper.id)??'null');}catch{}
+    if(session&&Number.isInteger(session.page)&&session.page>0){
+      paper={...paper,page:session.page};
+      const savedMode=session.mode==='reflow'?'reflow':'pdf';
+      if(position?.page!==session.page||position.mode!==savedMode)position={mode:savedMode,page:session.page,y:0,ratio:0};
+      if(session.zoom>=.6&&session.zoom<=2)position.zoom=session.zoom;
+    }
     if(!targetPage&&active&&position&&recentPages.current.get(paper.id)===position.page)paper={...paper,page:position.page};
     if(position&&position.page!==(paper.page||1))position=null;
     const startPage=targetPage??(paper.page||1);
     positionPending.current=targetPage
-      ? {mode:position?.mode??mode,page:startPage,y:0,ratio:0}
+      ? {mode:forcePdf?'pdf':position?.mode??mode,page:startPage,y:0,ratio:0}
       : position??{mode:'pdf',page:startPage,y:0,ratio:0};
+    pdfAnchor.current=!targetPage&&position?.mode==='pdf'?pointFromPosition(position):null;
+    updateOutlinePosition(positionPending.current);
     lastPositionPage.current=paper.page||1;
-    if(position)setMode(position.mode);
+    if(forcePdf)setMode('pdf');else if(position)setMode(position.mode);
 
-    const generation=++openGeneration.current;
     setCorrection(null);setReviewOpen(false);setBinding(null);
-    stopReflow();setTranslations({});setTranslationErrors({});
+    ++cacheReloadTicket.current;setReloadingCache(false);stopReflow();setTranslations({});setTranslationErrors({});
     if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);
-    setActive(paper);activeRef.current=paper.id;setHighlights({});setHighlightsLoaded(false);setSelected(null);setQuote('');setTranslation('');setChat([]);setReadingAskError('');setQuestionAnchor(null);setQuestionFocus(null);setAnswerExcerpt('');setNoteText('');setQuestion('');
-    if(draft){setNoteText(draft.noteText);setQuestion(draft.question);setQuestionAnchor(draft.questionAnchor);setAnswerExcerpt(draft.answerExcerpt);if(draft.noteText){setSelected(draft.selected);setQuote(draft.quote);}}
+    setActive(paper);activeRef.current=paper.id;setHighlights({});setHighlightsLoaded(false);setSelected(null);setQuote('');setTranslation('');setChat([]);setReadingAskError('');setQuestionAnchor(null);setQuestionFocus(null);setAnswerExcerpt('');setNoteAnchor(null);setNoteText('');setQuestion('');
+    if(draft){setNoteText(draft.noteText);setQuestion(draft.question);setQuestionAnchor(draft.questionAnchor);setAnswerExcerpt(draft.answerExcerpt);if(draft.noteText){setNoteAnchor({block:draft.selected,quote:draft.quote,page:draft.notePage??draft.selected?.page??targetPage??1});setSelected(draft.selected);setQuote(draft.quote);}}
     setPage(startPage);setZoom(position?.zoom??1);setBlocks([]);setPreviewBlocks([]);setNotes([]);setPdf(null);setBusy('正在打开文献…');
     api<ReadingTurn[]>('readingHistory',paper.id).then(turns=>{if(generation===openGeneration.current)setChat(current=>[...turns,...current.filter(turn=>!turns.some(saved=>saved.id===turn.id))]);}).catch(()=>{});
     setInkStrokes([]);api<InkStroke[]>('inkGet',paper.id).then(list=>{if(activeRef.current===paper.id)setInkStrokes(Array.isArray(list)?list:[]);}).catch(()=>{});
@@ -450,8 +526,17 @@ export default function App(){
         const list=await refresh();setActive(list.find(p=>p.id===paper.id)??paper);
       }
       const epoch=translationEpoch.current;const cached=await api<Record<string,string>>('cachedTranslations',paper.id);
-      if(generation===openGeneration.current&&epoch===translationEpoch.current)setTranslations(cached);
-    }catch(e){if(generation===openGeneration.current){if(!pdfRef.current)showError(errorText(e));else notify(errorText(e),true);}}finally{if(generation===openGeneration.current){setBusy('');setPreviewBlocks([]);}}
+      if(generation===openGeneration.current&&epoch===translationEpoch.current){
+        setTranslations(cached);
+        const saved=await api<Plan|null>('readerPlanRead',paper.id).catch(()=>null);
+        if(saved&&generation===openGeneration.current&&epoch===translationEpoch.current){
+          if(saved.from<=loaded.numPages){
+            const plan={...saved,to:Math.min(saved.to,loaded.numPages)};
+            currentPlan.current=plan;setPausedPlan(plan);setAutoTranslate(false);
+          }else void persistPlan(paper.id,null);
+        }
+      }
+    }catch(e){if(generation===openGeneration.current){if(!pdfRef.current)showError(/ENOENT|no such file/i.test(errorText(e))?'找不到本地 PDF。请检查文件是否已移走或存储设备是否已连接，恢复文件后重试。':errorText(e));else notify(errorText(e),true);}}finally{if(generation===openGeneration.current){setBusy('');setPreviewBlocks([]);}}
   }
   async function jumpFromObsidian(target:{doc:string;block?:string;page?:number}){
     if(!target?.doc)return;
@@ -518,32 +603,93 @@ export default function App(){
     setRightOpen(true);
     void openPaper(paper,note.page).then(()=>{if(note.answer_turn_id&&activeRef.current===paper.id)openQuestion(note.answer_turn_id);});
   }
-  async function goPage(next:number,block?:Block){
+  const [textStyle,setTextStyle]=useState(readStyle);
+  const [historyStep,stepHistory]=useState(0);
+  const previous=useRef<ReadingPosition[]>([]),following=useRef<ReadingPosition[]>([]);
+  const searchStarted=useRef(false);
+  useLayoutEffect(()=>{
+    previous.current=[];following.current=[];searchStarted.current=false;
+    stepHistory(n=>n+1);
+  },[active?.id]);
+  useLayoutEffect(()=>{if(!finding)searchStarted.current=false},[finding]);
+  function rememberJump(){
+    const here=readCurrentPosition();
+    if(!here)return;
+    const stack=previous.current,last=stack.at(-1);
+    if(!last||last.mode!==here.mode||last.page!==here.page||last.sourceId!==here.sourceId||last.blockId!==here.blockId||Math.abs((last.x??-1)-(here.x??-1))>.01||Math.abs(last.ratio-here.ratio)>.001){
+      stack.push(here);
+      if(stack.length>50)stack.shift();
+    }
+    following.current=[];
+    stepHistory(n=>n+1);
+  }
+  function travel(forward:boolean){
+    const source=forward?following:previous,destination=forward?previous:following;
+    const here=readCurrentPosition();
+    if(!here||!source.current.length)return;
+    const target=source.current.pop()!;
+    destination.current.push(here);
+    clearTimeout(positionTimer.current);
+    positionPending.current=target;pdfAnchor.current=target.mode==='pdf'?pointFromPosition(target):null;
+    find(false);setPick(null);setPickMenu(null);
+    setPage(readingTargetPage(target,target.mode,readingBlocks,blocks));setMode(target.mode);stepHistory(n=>n+1);
+  }
+  const [figureLayoutRevision,bumpFigureLayout]=useState(0);
+  function preserveFigureLayout(){preserveLayout();bumpFigureLayout(n=>n+1);}
+  function preserveLayout(){
+    if(!positionPending.current)positionPending.current=readCurrentPosition();
+  }
+  function adjustZoom(delta:number){
+    const next=delta?Math.max(.6,Math.min(2,Math.round((zoom+delta*.1)*10)/10)):1;
+    if(next!==zoom){preserveLayout();setZoom(next)}
+  }
+  function changeStyle(next:TextStyle){
+    if(mode==='reflow')preserveLayout();
+    setTextStyle(next);
+    try{localStorage.setItem('congdu.textStyle',JSON.stringify(next))}catch{notify('排版偏好仅本次生效')}
+  }
+  async function goPage(next:number,block?:Block,record=true){
     if(!active||!Number.isFinite(next))return;
     const p=Math.max(1,Math.min(pdf?.numPages||active.pages||1,Math.trunc(next)));
-    if(mode==='reflow'&&previewBlocks.length&&!blocks.length&&!previewBlocks.some(block=>block.page===p)){
+    if(record)rememberJump();
+    if(mode==='reflow'&&!displayedBlocks.some(block=>!block.repeat&&block.page===p)){
       switchMode('pdf',p);return;
     }
     positionPending.current=null;
-    const ratio=mode==='pdf'?(block?.bbox[1]??0):0;
-    restorePosition(readingRef.current,mode,readingBlocks,{mode,page:p,ratio,y:ratio,blockId:block?.id,within:0});
-    setPage(p);
+    const point=block?pointFromBlock(block,blocks):null,ratio=mode==='pdf'?(point?.y??block?.bbox[1]??0):0;
+    const destination:ReadingPosition={mode,page:p,ratio,y:ratio,...point,blockId:block?.id,within:0,explicitTarget:!!block};
+    if(mode==='pdf')pdfAnchor.current=point;
+    const actual=restorePosition(readingRef.current,mode,readingBlocks,destination,blocks);
+    setPage(actual||p);if(block&&record){positionPending.current=destination;stepHistory(n=>n+1);}updateOutlinePosition(destination);
     try{await api('update',active.id,{page:p});}catch(e){notify(errorText(e),true);}
   }
-  function selectBlock(b:Block,text=b.text){if(task?.type==='translate'&&requestRef.current){api('cancel',requestRef.current);requestRef.current=null;setTask(null);}setSelected(b);setQuote(text);setTranslation(text===b.text&&readingBlocks.find(part=>part.id===b.id)?.text===text?translations[b.id]??'':'');}
+  function selectBlock(b:Block,text=b.text){setTranslationStatus('');if(task?.type==='translate'&&requestRef.current){api('cancel',requestRef.current);requestRef.current=null;setTask(null);}setSelected(b);setQuote(text);setTranslation(text===b.text&&readingBlocks.find(part=>part.id===b.id)?.text===text?translations[b.id]??'':'');}
   // —— 拖动选择后的浮层与右键菜单 ——
   const [pick,setPick]=useState<Picked|null>(null),[pickMenu,setPickMenu]=useState<MenuSpot|null>(null),[pickTranslation,setPickTranslation]=useState(''),[pickBusy,setPickBusy]=useState(false);
   const readingRef=useRef<HTMLDivElement>(null),pickRequest=useRef<string|null>(null);
+  const [languageView,setLanguageView]=useState(()=>localStorage.getItem('congdu.languageView')||'双语');
+  useEffect(()=>()=>clearPair(),[active?.id,mode,languageView]);
   const positionPending=useRef<ReadingPosition|null>(null);
   const positionTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  const lastPositionPage=useRef<number|null>(null);
+  const lastPositionPage=useRef<number|null>(null),pdfAnchor=useRef<SourcePoint|null>(null);
+  const [outlinePosition,setOutlinePosition]=useState<ReadingPosition|null>(null),outlineShowing=useRef(false);
+  function updateOutlinePosition(position:ReadingPosition|null){if(outlineShowing.current)setOutlinePosition(position);}
+  function outlineVisibility(open:boolean){outlineShowing.current=open;if(open)setOutlinePosition(readCurrentPosition()??positionPending.current);}
+  function readCurrentPosition(){return capturePosition(readingRef.current,mode,readingBlocks,blocks,pdfAnchor.current);}
+  function recordPdfPointer(event:React.PointerEvent){
+    if(mode!=='pdf'||event.button!==0||inkOn)return;
+    const point=capturePdfPoint(readingRef.current,blocks,event.target,event.clientX,event.clientY);
+    if(!point)return;
+    positionPending.current=null;pdfAnchor.current=point;const current=readCurrentPosition();if(current)updateOutlinePosition(current);
+    clearTimeout(positionTimer.current);positionTimer.current=setTimeout(saveReadingPosition,220);
+  }
   function saveReadingPosition(){
     clearTimeout(positionTimer.current);
     const id=activeRef.current;
     if(!id||positionPending.current)return;
-    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    const position=readCurrentPosition();
     if(!position)return;
-    recentPages.current.set(id,position.page);
+    updateOutlinePosition(position);recentPages.current.set(id,position.page);
     try{localStorage.setItem('congdu.position.'+id,JSON.stringify({...position,zoom}));}catch{}
     if(lastPositionPage.current!==position.page){
       lastPositionPage.current=position.page;
@@ -552,27 +698,43 @@ export default function App(){
   }
   function handleReadingScroll(event:React.UIEvent){
     if(positionPending.current||!(event.target instanceof HTMLElement)||!event.target.matches('.pdf-scroll,.reflow-scroll'))return;
-    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    if(mode==='pdf'&&pdfAnchor.current&&!pointVisible(readingRef.current,pdfAnchor.current))pdfAnchor.current=null;
+    const position=readCurrentPosition();
     if(position&&position.page!==page)setPage(position.page);
     clearTimeout(positionTimer.current);
     positionTimer.current=setTimeout(saveReadingPosition,220);
   }
   function switchMode(next:ReadingMode,targetPage?:number){
     if(next===mode){if(targetPage)void goPage(targetPage);return;}
-    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    const position=readCurrentPosition();
     saveReadingPosition();
     positionPending.current=position&&(!targetPage||position.page===targetPage)?position:{mode:next,page:targetPage??page,ratio:0,y:0};
-    setPage(positionPending.current.page);setMode(next);setPick(null);setPickMenu(null);
+    pdfAnchor.current=next==='pdf'?pointFromPosition(positionPending.current):null;
+    setPage(readingTargetPage(positionPending.current,next,readingBlocks,blocks));setMode(next);setPick(null);setPickMenu(null);
+  }
+  function jumpFigureMention(block:Block){
+    if(mode==='reflow'){void goPage(block.page,block);selectBlock(block);return;}
+    rememberJump();saveReadingPosition();find(false);
+    positionPending.current={mode:'reflow',page:block.page,ratio:0,y:block.bbox[1]??0,...pointFromBlock(block,blocks),blockId:block.id,within:0,explicitTarget:true};
+    setPage(block.page);setMode('reflow');setPick(null);setPickMenu(null);selectBlock(block);
   }
   function jumpOriginal(block:Block){
     const source=block.sourceRanges?.[0];
     const raw=blocks.find(item=>item.id===(source?.blockId??block.id))??block;
     if(mode==='pdf'){void goPage(raw.page,raw);return;}
-    saveReadingPosition();
-    const y=raw.bbox[1]??0;
-    positionPending.current={mode:'pdf',page:raw.page,ratio:y,y};
-    setPick(null);setPickMenu(null);setPage(raw.page);setMode('pdf');
+    rememberJump();saveReadingPosition();find(false);
+    const point=pointFromBlock(block,blocks),y=point?.y??raw.bbox[1]??0;
+    pdfAnchor.current=point;positionPending.current={mode:'pdf',page:point?.sourcePage??raw.page,ratio:y,y,...point};
+    setPick(null);setPickMenu(null);setPage(positionPending.current.page);setMode('pdf');
     if(!raw.id.startsWith('preview:'))selectBlock(raw);
+  }
+  function jumpOutline(item:OutlineItem){
+    if(item.block){void goPage(item.block.page,item.block);return;}
+    if(!Number.isFinite(item.y)&&!Number.isFinite(item.x)){void goPage(item.page);return;}
+    rememberJump();saveReadingPosition();find(false);setPick(null);setPickMenu(null);
+    const y=item.y??0,point=Number.isFinite(item.x)?{sourcePage:item.page,x:item.x!,y}:null;
+    const destination:ReadingPosition={mode:'pdf',page:item.page,ratio:y,y,...point};
+    pdfAnchor.current=mode==='pdf'?point:null;positionPending.current=destination;setPage(readingTargetPage(destination,mode,readingBlocks,blocks));stepHistory(n=>n+1);updateOutlinePosition(destination);
   }
   async function openCorrection(){
     if(!active||busy)return;
@@ -593,7 +755,7 @@ export default function App(){
       api<HighlightSpan[]>('highlights',docId),api<Record<string,string>>('cachedTranslations',docId)
     ]);
     if(generation!==openGeneration.current)return;
-    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    const position=readCurrentPosition();
     if(position)positionPending.current=position;
     stopReflow();setBlocks(updatedBlocks);setNotes(updatedNotes);setChat(turns);setHighlights(groupHighlights(spans));setTranslations(cache);
     setTranslationErrors({});setSelected(null);setQuote('');setTranslation('');setCorrection(null);
@@ -640,11 +802,30 @@ export default function App(){
     const source=segments[0]?.sources?.[0];
     return {segments,text:selection.toString().trim(),blockId:source?.blockId??(blockId?blockId.split('~')[0]:undefined),page:source?.page??segments[0]?.page??page,target,x:rect.left,y:rect.top,width:rect.width,height:rect.height};
   }
+  const pickDelay=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  function cancelSelectionTranslation(){
+    clearTimeout(pickDelay.current);
+    const id=pickRequest.current;
+    pickRequest.current=null;
+    if(id)void api('cancel',id).catch(()=>{});
+  }
+  useLayoutEffect(()=>{
+    if(!pick){cancelSelectionTranslation();setPickTranslation('');setPickBusy(false)}
+  },[pick]);
+  useLayoutEffect(()=>()=>cancelSelectionTranslation(),[active?.id,mode,textStyle.instant]);
   function captureSelection(){
+    cancelSelectionTranslation();
     const next=readSelection();
     if(!next){setPick(null);setPickMenu(null);return;}
     setPick(next);setPickMenu(null);setPickTranslation('');setPickBusy(false);
-    if(mode==='pdf'&&!next.origin)void translatePick(next,true);
+    const instant=textStyle.instant??'仅原版';
+    const enabled=instant==='原版和重排'||(instant==='仅原版'&&mode==='pdf');
+    if(enabled&&!next.origin&&!binding&&!inkOn&&next.target!=='translation'&&
+       !next.segments?.some(part=>part.target==='translation')&&next.text.length<=500&&/\p{L}/u.test(next.text)){
+      pickDelay.current=setTimeout(()=>{
+        if(window.getSelection()?.toString().trim()===next.text)void translatePick(next,true);
+      },280);
+    }
   }
   useEffect(()=>{
     // Touch handles adjust the selection after the initial pointer event.
@@ -670,16 +851,19 @@ export default function App(){
     const next=readSelection(true);
     if(!next)return;
     event.preventDefault();
+    cancelSelectionTranslation();setPickBusy(false);
+    if(next.text!==pick?.text)setPickTranslation('');
     setPick(next);setPickMenu({x:event.clientX,y:event.clientY});
   }
   async function translatePick(target:Picked|null=pick,automatic=false){
+    clearTimeout(pickDelay.current);
     if(!target||!active)return;
     // 只是框选时不弹设置窗：没连模型就静默跳过，点「翻译」按钮才提示去配置。
     if(!(settings?.translationModel||settings?.model)){if(!automatic)setSettingsOpen(true);return;}
     if(pickRequest.current){api('cancel',pickRequest.current).catch(()=>{});}
     const requestId=crypto.randomUUID();pickRequest.current=requestId;setPickBusy(true);setPickTranslation('');
     try{
-      const result=await api<{text:string}>('translate',{docId:active.id,text:target.text,requestId});
+      const result=await api<{text:string}>('translate',{docId:active.id,text:target.text,requestId,automatic});
       if(pickRequest.current===requestId)setPickTranslation(result.text);
     }catch(e){if(pickRequest.current===requestId)notify(errorText(e),true);}
     finally{if(pickRequest.current===requestId){pickRequest.current=null;setPickBusy(false);}}
@@ -727,6 +911,7 @@ export default function App(){
   function askPick(){
     if(!pick)return;
     const text=pick.text;
+    if(question.trim()&&pick.origin!=='answer'&&!window.confirm('用选中的文字替换当前问题草稿？'))return;
     setRightOpen(true);setTab('chat');
     if(pick.origin==='answer'){
       setQuestionAnchor(null);setAnswerExcerpt(text.slice(0,2000));
@@ -825,10 +1010,10 @@ export default function App(){
     if(pickRequest.current){api('cancel',pickRequest.current).catch(()=>{});pickRequest.current=null;}
     setPickTranslation('');setPickBusy(false);
     setSelected(block);setQuote(target.text);setRightOpen(true);setTab('notes');setPick(null);setPickMenu(null);
-    setNoteText('');window.getSelection()?.removeAllRanges();
+    window.getSelection()?.removeAllRanges();
   }
-  async function translate(){if(reflowJob.current||requestRef.current)return;if(!active||!selected||!quote.trim())return;if(!settings?.model){setSettingsOpen(true);return;}const docId=active.id,requestId=crypto.randomUUID(),blockId=selected.id,source=quote;setTask({id:requestId,type:'translate'});requestRef.current=requestId;
-    try{const result=await api<{text:string;cached:boolean}>('translate',{docId,blockId,text:source,requestId});if(activeRef.current!==docId||requestRef.current!==requestId)return;setTranslation(result.text);if(source===selected.text&&readingBlocks.find(b=>b.id===blockId)?.text===source)setTranslations(t=>({...t,[blockId]:result.text}));if(result.cached)notify('已读取本地译文缓存');}catch(e){if(activeRef.current===docId)notify(errorText(e),true);}finally{if(requestRef.current===requestId){setTask(null);requestRef.current=null;}}
+  async function translate(){if(reflowJob.current||requestRef.current||reloadingCache)return;if(!active||!selected||!quote.trim())return;if(!(settings?.translationModel||settings?.model)){setTranslationOpen(false);setSettingsOpen(true);return;}const docId=active.id,requestId=crypto.randomUUID(),blockId=selected.id,source=quote;setTranslationStatus('');setTask({id:requestId,type:'translate'});requestRef.current=requestId;
+    try{const result=await api<{text:string;cached:boolean}>('translate',{docId,blockId,text:source,requestId});if(activeRef.current!==docId||requestRef.current!==requestId)return;setTranslation(result.text);if(source===selected.text&&readingBlocks.find(b=>b.id===blockId)?.text===source)setTranslations(t=>({...t,[blockId]:result.text}));if(result.cached)setTranslationStatus('已读取本地译文缓存');}catch(e){if(activeRef.current===docId){setTranslationStatus(errorText(e));notify(errorText(e),true);}}finally{if(requestRef.current===requestId){setTask(null);requestRef.current=null;}}
   }
   async function toggleHighlight(next:boolean,silent=false){
     setHighlightOn(next);
@@ -842,10 +1027,34 @@ export default function App(){
     }catch(e){if(!silent)notify(errorText(e),true);setHighlightOn(false);}
     finally{setHighlightBusy(false);}
   }
+  function persistPlan(docId:string,plan:Plan|null){
+    return api('readerPlanWrite',docId,plan).catch(()=>{
+      if(activeRef.current===docId)notify(plan?'翻译范围暂存失败，重启后需重新选择。':'未能清除已暂存的翻译范围。',true);
+    });
+  }
+  function prioritizeReading(page:number){
+    const job=reflowJob.current;
+    if(!job?.batch||job.queue.length<2)return;
+    const root=readingRef.current?.querySelector('.reflow-scroll');
+    const visible=new Set<string>();
+    if(root){
+      const rect=root.getBoundingClientRect();
+      for(const node of root.querySelectorAll<HTMLElement>('[data-block-id]')){
+        const box=node.getBoundingClientRect();
+        if(box.bottom>rect.top&&box.top<rect.bottom&&node.dataset.blockId)visible.add(node.dataset.blockId);
+      }
+    }
+    job.queue=prioritize(job.queue,page,visible);
+  }
+  useEffect(()=>{
+    if(!reflowTask?.batch)return;
+    const timer=setTimeout(()=>prioritizeReading(page),120);
+    return()=>clearTimeout(timer);
+  },[page,reflowTask?.batch,mode]);
   async function translateReflow(block?:Block|Block[],automatic=false,range?:Plan){
-    if(!active||task||busy)return;
+    if(!active||task||busy||reloadingCache)return;
     if(!(settings?.translationModel||settings?.model)){if(!automatic)setSettingsOpen(true);return;}
-    if(automatic&&(!autoTranslate||mode!=='reflow'||settingsOpen||document.hidden||!block))return;
+    if(automatic&&(!autoTranslate||budgetRef.current.exhausted||mode!=='reflow'||settingsOpen||finding||termsOpen||document.hidden||!block))return;
     if(!block)setAutoTranslate(false);
     const docId=active.id,candidates=block?(Array.isArray(block)?block:[block]):readingBlocks;
     const queue:Block[]=range?batchItems(candidates,range,translations):candidates.filter(b=>translatableBlock(b)&&(!automatic||!translationErrors[b.id])&&(!translations[b.id]||!!block&&!automatic));
@@ -854,13 +1063,20 @@ export default function App(){
       // Keep at most two requests already in flight; replace all waiting work
       // with the current viewport and its look-ahead, rather than draining an
       // obsolete batch after the reader has moved to another page.
-      if(automatic&&running.automatic)running.queue=queue.filter(b=>!running.activeBlocks.has(b.id));
+      if(automatic&&running.automatic){
+        const next=queue.filter(b=>!running.activeBlocks.has(b.id)&&!running.doneBlocks.has(b.id));
+        if(next.length!==running.queue.length||next.some((b,i)=>b.id!==running.queue[i]?.id)){
+          const retained=new Set(next.map(b=>b.id)),removed=running.queue.filter(b=>!retained.has(b.id)).length;
+          if(removed)setDiscarded(n=>n+removed);running.queue=next;
+          setReflowTask(t=>t?.automatic?{...t,total:t.done+running.activeBlocks.size+next.length}:t);
+        }
+      }
       return;
     }
-    if(!queue.length){if(!block)setPausedPlan(null);if(!automatic)notify(range?'所选范围没有待译段落':'全文译文已就绪');return;}
+    if(!queue.length){if(!block){setPausedPlan(null);currentPlan.current=null;void persistPlan(docId,null);}if(!automatic)notify(range?'所选范围没有待译段落':'全文译文已就绪');return;}
     if(!block){setPausedPlan(null);currentPlan.current=range||{from:1,to:pdf?.numPages||active.pages,captions:false};}
     const total=queue.length;
-    const job={requests:new Set<string>(),cancelled:false,automatic,queue,activeBlocks:new Set<string>()};reflowJob.current=job;
+    const job={requests:new Set<string>(),cancelled:false,automatic,batch:!block,queue,activeBlocks:new Set<string>(),doneBlocks:new Set<string>()};reflowJob.current=job;
     const activeBlocks=job.activeBlocks;let done=0,failure:Error|null=null;
     const update=()=>{if(reflowJob.current===job&&!job.cancelled)setReflowTask({blockId:[...activeBlocks][0]??'',blockIds:[...activeBlocks],done,total:done+activeBlocks.size+job.queue.length,batch:!block,automatic});};
     const worker=async()=>{
@@ -869,47 +1085,69 @@ export default function App(){
         const requestId=crypto.randomUUID();job.requests.add(requestId);activeBlocks.add(b.id);update();
         setTranslationErrors(errors=>{const copy={...errors};delete copy[b.id];return copy;});
         try{
-          const result=await api<{text:string;cached:boolean}>('translate',{docId,blockId:b.id,text:['figure','table'].includes(b.kind)?(b.caption??''):b.text,requestId,refresh:!automatic&&!!block&&!!translations[b.id]});
+          const result=await api<{text:string;cached:boolean}>('translate',{docId,blockId:b.id,text:['figure','table'].includes(b.kind)?(b.caption??''):b.text,requestId,automatic,refresh:!automatic&&!!block&&!!translations[b.id]});
           if(job.cancelled||activeRef.current!==docId)return;
-          setTranslations(t=>({...t,[b.id]:result.text}));done++;
+          setTranslations(t=>({...t,[b.id]:result.text}));job.doneBlocks.add(b.id);done++;
         }catch(e){
-          if(!job.cancelled&&!failure){failure=e instanceof Error?e:new Error(errorText(e));setTranslationErrors(errors=>({...errors,[b.id]:errorText(e)}));for(const id of job.requests)if(id!==requestId)api('cancel',id).catch(()=>{});}
+          if(!job.cancelled&&!failure){failure=e instanceof Error?e:new Error(errorText(e));
+            if(automatic&&isAutoBudgetPause(failure)){clearAutoQueue();}
+            else{setTranslationErrors(errors=>({...errors,[b.id]:errorText(e)}));for(const id of job.requests)if(id!==requestId)api('cancel',id).catch(()=>{});}
+          }
         }finally{job.requests.delete(requestId);activeBlocks.delete(b.id);update();}
       }
     };
     try{
-      await Promise.all(Array.from({length:Math.min(4,total)},worker));
+      if(!block){
+        prioritizeReading(page);
+        update();
+        await persistPlan(docId,currentPlan.current);
+        if(job.cancelled||activeRef.current!==docId)return;
+      }
+      await Promise.all(Array.from({length:Math.min(automatic?2:4,total)},worker));
       if(job.cancelled||activeRef.current!==docId)return;
-      if(failure){if(!block)setPausedPlan(currentPlan.current);if(automatic)setAutoTranslate(false);const message=errorText(failure);notify(automatic?`自动翻译已暂停。${message}`:block?message:`全文翻译已暂停，已完成 ${done} / ${total} 段。${message}`,true);}
+      if(!failure&&!block){currentPlan.current=null;void persistPlan(docId,null);}
+      if(failure&&automatic&&isAutoBudgetPause(failure)){notify(AUTO_BUDGET_MESSAGE);}
+      else if(failure){if(!block)setPausedPlan(currentPlan.current);if(automatic)setAutoTranslate(false);const message=errorText(failure);notify(automatic?`自动翻译已暂停。${message}`:block?message:`全文翻译已暂停，已完成 ${done} / ${total} 段。${message}`,true);}
       else if(!automatic)notify(block?'段落译文已就绪':range?'批量翻译完成':'全文翻译完成');
     }finally{if(reflowJob.current===job){reflowJob.current=null;setReflowTask(null);}}
   }
 
+  function prepareQuestion(value:string){
+    if((question.trim()&&question!==value||questionAnchor||answerExcerpt)&&!window.confirm('使用此预设替换当前草稿与引用？'))return;
+    setQuestion(value);setQuestionAnchor(null);setAnswerExcerpt('');setReadingAskError('');
+    requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('[aria-label="文献问题"]')?.focus({preventScroll:true}));
+  }
   async function ask(value=question){
     if(requestRef.current||!active||!value.trim())return;
     if(!(settings?.qaModel||settings?.model)){setSettingsOpen(true);return;}
-    const docId=active.id,requestId=crypto.randomUUID(),excerpt=answerExcerpt,anchor=value===question?questionAnchor:null;
+    const docId=active.id,requestId=crypto.randomUUID(),excerpt=answerExcerpt,anchor=value===question?questionAnchor:null,online=readingOnline;
     if(reflowJob.current?.automatic)stopReflow();
-    requestRef.current=requestId;setTask({id:requestId,type:'chat'});setReadingAskError('');setQuestion('');
+    sending.current=value===question?value:'';requestRef.current=requestId;setTask({id:requestId,type:'chat'});setReadingAskError('');if(value===question)setQuestion('');
     try{
-      const result=await api<ReadingAnswer>('ask',{docId,question:value,requestId,excerpt,anchor,page});
+      const result=await api<ReadingAnswer>('ask',{docId,question:value,requestId,excerpt,anchor,page,online});
       if(activeRef.current!==docId||requestRef.current!==requestId)return;
       setChat(turns=>[...turns,{...result,question:value}]);setAnswerExcerpt(current=>current===excerpt?'':current);
       setQuestionAnchor(current=>current===anchor?null:current);
+      // The explicit offline choice belongs to the successfully submitted
+      // draft; a fresh question uses the default, including after follow-up.
+      setReadingSearchChoice('default');
       void api<Note[]>('notes',docId).then(latest=>{if(activeRef.current===docId)setNotes(latest);}).catch(()=>{});
       void refresh().catch(()=>{});
     }catch(e){if(activeRef.current===docId&&requestRef.current===requestId){setQuestion(draft=>draft||value);setReadingAskError(errorText(e));}}
-    finally{if(requestRef.current===requestId){setTask(null);requestRef.current=null;}}
+    finally{if(requestRef.current===requestId){sending.current='';setTask(null);requestRef.current=null;}}
   }
+  const savingNote=useRef(false);
   async function saveNote(){
-    if(!active||(!quote.trim()&&!noteText.trim()))return;
+    if(!active||(!noteSource.quote.trim()&&!noteText.trim()))return;
     const docId=active.id;
+    if(savingNote.current)return;
+    savingNote.current=true;
     try{
-      await api('saveNote',{doc_id:docId,block_id:selected?.id??null,page:selected?.page??page,quote,content:noteText.trim(),color:'yellow'});
+      await api('saveNote',{doc_id:docId,block_id:noteSource.block?.id??null,page:noteSource.page,quote:noteSource.quote,content:noteText.trim(),color:'yellow'});
       const latest=await api<Note[]>('notes',docId);
-      if(activeRef.current===docId){setNotes(latest);setNoteText('');setQuote('');setSelected(null);}
+      if(activeRef.current===docId){setNotes(latest);if(drafts.current.get(docId)?.noteText===noteText||!drafts.current.get(docId)?.noteText){setNoteText('');setNoteAnchor(null);if(noteSource.block?.id===selected?.id&&noteSource.quote===quote){setQuote('');setSelected(null);}}}
       notify('笔记已保存在本地');await refresh();
-    }catch(e){notify(errorText(e),true);}
+    }catch(e){notify(errorText(e),true);}finally{savingNote.current=false;}
   }
   async function favorite(paper:Paper){try{const updated=await api<Paper>('update',paper.id,{favorite:!paper.favorite});if(active?.id===paper.id)setActive(updated);await refresh();}catch(e){notify(errorText(e),true);}}
   async function remove(paper:Paper){
@@ -926,7 +1164,7 @@ export default function App(){
     }catch(e){notify(errorText(e),true);await refresh().catch(()=>{});}
     finally{paperRemovals.current.delete(paper.id);setRemovingPapers(new Set(paperRemovals.current));}
   }
-  function home(){focusReading(false);find(false);rememberDraft();setReadingAskError('');setCorrection(null);setReviewOpen(false);setBinding(null);saveReadingPosition();setPick(null);setPickMenu(null);++openGeneration.current;stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setBusy('');setActive(null);activeRef.current=null;pdfRef.current?.destroy();pdfRef.current=null;setPdf(null);refresh();}
+  function home(){setTranslationOpen(false);++cacheReloadTicket.current;setReloadingCache(false);focusReading(false);find(false);sending.current='';setResume(null);setReadingAskError('');setCorrection(null);setReviewOpen(false);setBinding(null);positionPending.current=null;saveReadingPosition();pdfAnchor.current=null;setPick(null);setPickMenu(null);++openGeneration.current;stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setBusy('');setActive(null);activeRef.current=null;pdfRef.current?.destroy();pdfRef.current=null;setPdf(null);refresh();}
   async function enhance(){if(!active)return;stopReflow();if(!parserReady){notify('增强解析尚未配置。请按随附说明安装 Docling，并设置 Python 路径。',true);return;}const docId=active.id;setBusy('增强解析中，首次使用可能需要下载模型…');try{await api('enhance',docId);if(activeRef.current===docId){setBlocks(await api<Block[]>('blocks',docId));setSelected(null);setQuote('');setTranslations({});const list=await refresh();setActive(list.find(p=>p.id===docId)??active);}notify('增强解析已完成，原有笔记保留原文和页码');}catch(e){notify(errorText(e),true);}finally{setBusy('');}}
   async function loadCollections(){
     try{const list=await api<Collection[]>('collectionsList');setCollections(Array.isArray(list)?list:[]);}catch{}
@@ -951,8 +1189,37 @@ export default function App(){
     }catch(e){notify(errorText(e),true);return false;}
   }
   const searchText=useMemo(()=>new Map(papers.map(p=>[p.id,catalogText(p).toLowerCase()])),[papers]);
-  const visible=papers.filter(p=>(filter!=='favorite'||p.favorite)&&inFolder(p,collectionFilter,collections)&&(searchText.get(p.id)||'').includes(search.trim().toLowerCase())).slice(0,filter==='recent'?12:undefined);
-  const visibleIds=visible.map(paper=>paper.id);
+  const [rule,applyRule]=useState<Rule|null>(null);
+  const visible=useMemo(()=>{
+    const key=search.trim().toLowerCase();
+    return papers.filter(p=>(filter!=='favorite'||p.favorite)&&inFolder(p,collectionFilter,collections)&&(searchText.get(p.id)||'').includes(key)&&ruleMatches(p,rule,searchText.get(p.id)||'')).slice(0,filter==='recent'?12:undefined);
+  },[papers,search,filter,collectionFilter,collections,searchText,rule]);
+  const visibleIds=useMemo(()=>visible.map(paper=>paper.id),[visible]);
+  const [shelf,showShelf]=useState(false);
+  const tableRef=useRef<HTMLDivElement>(null);
+  const [windowRows,setWindowRows]=useState({first:0,columns:1,count:80});
+  const virtual=visible.length>80;
+  const stride=grid?207:132;
+  useLayoutEffect(()=>{
+    const table=tableRef.current,root=table?.closest('.library-content');
+    if(!table||!root||!virtual)return;
+    root.scrollTop=0;
+    const refreshWindow=()=>{
+      const columns=grid?getComputedStyle(table).gridTemplateColumns.split(' ').length:1;
+      const offset=root.getBoundingClientRect().top-table.getBoundingClientRect().top;
+      const count=Math.max(80,Math.ceil(root.clientHeight/stride)*columns+columns*10);
+      const first=Math.max(0,Math.min(Math.floor(offset/stride)-5,Math.ceil(visible.length/columns)-Math.ceil(count/columns)));
+      setWindowRows(prev=>prev.first===first&&prev.columns===columns&&prev.count===count?prev:{first,columns,count});
+    };
+    refreshWindow();
+    const observer=new ResizeObserver(refreshWindow);observer.observe(root);observer.observe(table);
+    root.addEventListener('scroll',refreshWindow);
+    return()=>{observer.disconnect();root.removeEventListener('scroll',refreshWindow)};
+  },[filter,collectionFilter,search,rule,visible.length,grid,active?.id,view,libraryState]);
+  const {columns,first,count}=windowRows;
+  const startRow=virtual?first*columns:0;
+  const endRow=virtual?startRow+Math.ceil(count/columns)*columns:visible.length;
+  const spacer=(rows:number)=>rows>0?<div aria-hidden style={{gridColumn:'1/-1',height:rows*stride-(grid?15:0)}}/>:null;
   const pickedIds=visibleIds.filter(id=>paperSelection.picked.has(id));
   async function addSelectedToCollection(collectionId:string){
     if(!pickedIds.length||batchBusy)return;
@@ -981,11 +1248,12 @@ export default function App(){
     let timer:ReturnType<typeof setTimeout>|undefined;
     const apply=()=>{
       if(positionPending.current!==pending)return;
-      if(restorePosition(root,mode,displayedBlocks,pending)){
-        setPage(pending.page);
+      const restored=restorePosition(root,mode,displayedBlocks,pending,blocks);
+      if(restored){
+        setPage(restored);
         clearTimeout(timer);
         timer=setTimeout(()=>{
-          if(positionPending.current===pending)positionPending.current=null;
+          if(positionPending.current===pending){positionPending.current=null;saveReadingPosition()}
         },600);
       }
     };
@@ -997,10 +1265,36 @@ export default function App(){
     root.addEventListener('wheel',cancel,{passive:true});
     root.addEventListener('pointerdown',cancel);
     return()=>{observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timer);root.removeEventListener('wheel',cancel);root.removeEventListener('pointerdown',cancel);};
-  },[active?.id,pdf,mode,displayedBlocks,immersive]);
+  },[active?.id,pdf,mode,displayedBlocks,immersive,languageView,historyStep,zoom,textStyle,figureLayoutRevision]);
+  const [barsHidden,hideBars]=useState(false);
+  const autoBars=!!(textStyle.hideBars&&active&&pdf&&!busy&&!immersive&&!finding&&!inkOn&&!reflowTask?.batch);
+  useEffect(()=>{
+    hideBars(false);
+    if(!autoBars)return;
+    const scroller=readingRef.current?.querySelector<HTMLElement>('.pdf-scroll,.reflow-scroll');
+    if(!scroller)return;
+    let distance=0,last=0;
+    const wheel=(e:WheelEvent)=>{
+      if(e.ctrlKey||e.shiftKey||e.altKey||e.defaultPrevented||!e.deltaY||document.querySelector('dialog[open],.more-sheet,.modal-backdrop'))return;
+      if(document.querySelector('.selection-layer')){setPick(null);setPickMenu(null)}
+      const t=performance.now();
+      if(t-last>450||Math.sign(distance)!==Math.sign(e.deltaY))distance=0;
+      last=t;distance+=e.deltaY*(e.deltaMode===1?16:1);
+      if(distance< -16)hideBars(false);
+      else if(distance>=80&&scroller.scrollHeight>scroller.clientHeight+160)hideBars(true);
+    };
+    const reveal=(e:PointerEvent)=>{if(e.clientY<14&&!e.buttons)hideBars(false)};
+    const key=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||e.isComposing||document.querySelector('dialog[open],.more-sheet,.modal-backdrop'))return;
+      if(['Tab','Escape','ArrowUp','PageUp','Home'].includes(e.key))hideBars(false);
+    };
+    scroller.addEventListener('wheel',wheel,{passive:true});
+    window.addEventListener('pointermove',reveal);window.addEventListener('keydown',key);
+    return()=>{scroller.removeEventListener('wheel',wheel);window.removeEventListener('pointermove',reveal);window.removeEventListener('keydown',key)};
+  },[autoBars,active?.id,mode]);
   function toggleFocus(){
     if(!pdf)return;
-    const position=capturePosition(readingRef.current,mode,readingBlocks);
+    const position=readCurrentPosition();
     if(position)positionPending.current=position;
     if(!immersive)setInkOn(false);
     focusReading(v=>!v);
@@ -1008,6 +1302,11 @@ export default function App(){
   useEffect(()=>{
     if(!pdf||!active)return;
     const press=(e:KeyboardEvent)=>{
+      if(e.altKey&&e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.repeat&&!e.defaultPrevented&&!e.isComposing&&
+        (e.key==='ArrowLeft'||e.key==='ArrowRight')&&!document.querySelector('dialog[open],[role=dialog],.modal-backdrop,.more-sheet,.pick-menu')&&
+        !(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select,.desk-preview')))){
+        e.preventDefault();travel(e.key==='ArrowRight');return;
+      }
       if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.repeat||
         document.querySelector('dialog[open],[role=dialog],.modal-backdrop,.more-sheet,.pick-menu,.word-card'))return;
       if(e.key==='Escape'&&immersive&&!finding&&!pick&&!pickMenu){e.preventDefault();toggleFocus();}
@@ -1030,27 +1329,33 @@ export default function App(){
     {!active&&<aside className="sidebar">
       <button className="brand" onClick={home}><span className="brand-mark"><BookOpen size={25} strokeWidth={1.6}/></span><span>聪读<small>Congdu</small></span></button>
       <button className="button import-button" disabled={importing} onClick={()=>importPapers()}><Plus size={18}/>{importing?'正在导入…':'导入 PDF'}</button>
-      <nav aria-label="文献分类"><button className={`nav-item ${view==='research'?'active':''}`} onClick={()=>{setView('research');home();}}><Sparkles size={18}/><span>研究</span></button><button className={`nav-item ${view==='notes'?'active':''}`} aria-current={view==='notes'?'page':undefined} onClick={()=>{setView('notes');home();}}><StickyNote size={18}/><span>笔记</span></button><button className={`nav-item ${view==='study'?'active':''}`} aria-current={view==='study'?'page':undefined} onClick={()=>{setView('study');home();}}><BookMarked size={18}/><span>复习</span></button>{[{id:'all',label:'全部文献',icon:Library,count:papers.length},{id:'favorite',label:'我的收藏',icon:Star,count:papers.filter(p=>p.favorite).length},{id:'recent',label:'最近阅读',icon:Clock3,count:undefined}].map(item=><button key={item.id} className={view==='library'&&filter===item.id?'nav-item active':'nav-item'} onClick={()=>{setView('library');setFilter(item.id);home();}}><item.icon size={18}/><span>{item.label}</span>{item.count!==undefined&&<small>{item.count}</small>}</button>)}</nav>
+      <nav aria-label="文献分类"><div className="studio-nav-label">研究与学习</div><button aria-current={view==='research'?'page':undefined} className={`nav-item ${view==='research'?'active':''}`} onClick={()=>{setView('research');home();}}><Sparkles size={18}/><span>研究</span></button><button className={`nav-item ${view==='notes'?'active':''}`} aria-current={view==='notes'?'page':undefined} onClick={()=>{setView('notes');home();}}><StickyNote size={18}/><span>笔记</span></button><button className={`nav-item ${view==='study'?'active':''}`} aria-current={view==='study'?'page':undefined} onClick={()=>{setView('study');home();}}><BookMarked size={18}/><span>复习</span></button><div className="studio-nav-label studio-nav-library">文献</div>{[{id:'all',label:'全部文献',icon:Library,count:papers.length},{id:'favorite',label:'我的收藏',icon:Star,count:papers.filter(p=>p.favorite).length},{id:'recent',label:'最近阅读',icon:Clock3,count:undefined}].map(item=><button key={item.id} className={view==='library'&&filter===item.id?'nav-item active':'nav-item'} aria-current={view==='library'&&filter===item.id?'page':undefined} onClick={()=>{setView('library');setFilter(item.id);home();}}><item.icon size={18}/><span>{item.label}</span>{item.count!==undefined&&<small>{item.count}</small>}</button>)}</nav>
       <div className="sidebar-divider"/>
       <div className="sidebar-bottom"><div className="local-indicator"><span/>保存在这台电脑</div><button className="nav-item settings-nav" onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/><span>模型设置</span></button><AppearanceButton {...appearance}/><button className="nav-item" onClick={()=>setConnectorOpen(true)}><Link2 size={18}/><span>浏览器采集</span></button><button className="nav-item" onClick={()=>setDeviceSyncOpen(true)}><RefreshCw size={18}/><span>手机同步</span></button><Updates notify={notify}/><small className="version">Congdu {appVersion||'—'} · 本地阅读工作台</small></div>
     </aside>}
-    <main className="main-area">
+    <main className="main-area" data-bars-hidden={autoBars&&barsHidden||undefined}>
       {!active?(view==='study'?<Study onOpenSource={openSource} notify={notify}/>:view==='research'?<Research jump={researchJump} onJumpHandled={()=>setResearchJump(null)} papers={papers} settings={settings} onSettings={()=>setSettingsOpen(true)} onOpenSource={openSource} notify={notify}/>:view==='notes'?<LibraryNotes papers={papers} query={noteSearch} onQuery={setNoteSearch} documentId={noteDocument} onDocument={setNoteDocument} onOpen={openLibraryNote} onChanged={()=>{void refresh().catch(e=>notify(errorText(e),true));}}/>:<>
-        <header className="library-top"><div className="breadcrumb">我的工作台 <span>/</span> 文献库</div><LibraryDisplay theme={appearance} grid={grid} change={changeView}/><div className="top-status"><span className="status-dot"/>{settings?.model?settings.model:'本地优先'}</div></header>
+        <header className="library-top"><div className="breadcrumb">我的工作台 <span>/</span> 文献库</div><ContinueReading papers={papers} resume={(paper,s)=>void openPaper(paper,undefined,s)}/><LibraryDisplay theme={appearance} grid={grid} change={changeView}/><div className="top-status"><span className="status-dot"/>{settings?.model?settings.model:'本地优先'}</div></header>
         <section className="library-content">
-          <div className="library-heading"><div><h1>{filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'}</h1><p className="muted">{papers.length?`${papers.length} 篇文献，随时接着读。`:'从导入第一篇论文开始，建立你的阅读空间。'}</p></div>
-            <div className="study-header-actions"><button className="button secondary" onClick={()=>void classify(papers,async()=>{await loadCollections();return refresh();})}>分区建议</button><button className="button secondary" onClick={()=>void learningTools(openSource)}>术语与复习</button><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
-          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、作者、DOI 或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}</div><div className="study-header-actions"><button className="button secondary small" onClick={()=>fullSearch((paper:Paper,page?:number)=>void openPaper(paper,page))}>全文搜索</button><button className="button secondary small" onClick={()=>catalogCheck(papers,refresh,(p:Paper,page?:number)=>void openPaper(p,page))}>查重补全</button><button className="button secondary small" onClick={()=>evidence((p:Paper,page:number,source:StudySource|null)=>void openSource(p.id,page,source??undefined),true)}>证据表</button><button className="button secondary small" onClick={()=>openBin(async()=>{await refresh();await loadCollections();})}>回收站</button><span className="document-count">{visible.length} 篇文献</span>{!paperSelection.selecting&&<button className="button secondary small" disabled={!visible.length} onClick={paperSelection.start}>批量分区</button>}</div></div>
+          <div className="library-heading studio-library-heading"><WorkspaceHero title={filter==='favorite'?'我的收藏':filter==='recent'?'最近阅读':'我的文献库'} description={papers.length?'在一个地方整理、精读和回顾科研文献。':'从导入第一篇论文开始，建立你的阅读空间。'} total={papers.length} favorites={papers.filter(p=>p.favorite).length} opened={papers.filter(p=>p.last_opened).length}/>
+            <div className="study-header-actions studio-command-shelf"><span className="studio-command-label">文献工具</span><button className="button secondary" onClick={()=>showShelf(true)}>图表收藏</button>
+            {shelf&&<FigureShelf papers={papers} close={()=>showShelf(false)} open={(id,page)=>{
+              showShelf(false);setStudyJump(null);
+              const paper=papers.find(p=>p.id===id);
+              if(paper)void openPaper(paper,page,undefined,true);
+            }}/>}<button className="button secondary" onClick={()=>void classify(papers,async()=>{await loadCollections();return refresh();})}>分区建议</button><button className="button secondary" onClick={()=>void learningTools(openSource)}>术语与复习</button><button className="button secondary" onClick={()=>void openZotero()} disabled={loadingZotero}>{loadingZotero?'正在扫描 Zotero…':'从 Zotero 导入'}</button><button className="button secondary" onClick={demo}><BookOpen size={17}/>打开阅读示例</button></div></div>
+          <div className="library-controls"><div className="search-field"><Search size={18}/><input aria-label="搜索文献" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索标题、作者、DOI 或标签"/>{search&&<button onClick={()=>setSearch('')} className="icon-button" aria-label="清除搜索"><X size={15}/></button>}<SmartFilter active={rule} apply={applyRule}/></div><div className="study-header-actions"><button className="button secondary small" onClick={()=>fullSearch((paper:Paper,page?:number)=>void openPaper(paper,page))}>全文搜索</button><button className="button secondary small" onClick={()=>catalogCheck(papers,refresh,(p:Paper,page?:number)=>void openPaper(p,page))}>查重补全</button><button className="button secondary small" onClick={()=>evidence((p:Paper,page:number,source:StudySource|null)=>void openSource(p.id,page,source??undefined),true)}>证据表</button><button className="button secondary small" onClick={()=>openBin(async()=>{await refresh();await loadCollections();})}>回收站</button><span className="document-count">{visible.length} 篇文献</span>{!paperSelection.selecting&&<button className="button secondary small" disabled={!visible.length} onClick={paperSelection.start}>批量分区</button>}</div></div>
           <LibraryFolders folders={collections} selected={collectionFilter} total={papers.length}
             onSelect={id=>{setCollectionFilter(id);paperSelection.cancel();}} onCreate={createCollection} onRemove={removeCollection}/>
           {paperSelection.selecting&&<BatchFolderBar folders={collections} ids={visibleIds} selectedCount={pickedIds.length}
             allSelected={visibleIds.length>0&&pickedIds.length===visibleIds.length} busy={batchBusy}
             onAll={value=>paperSelection.toggleVisible(visibleIds,value)} onCancel={paperSelection.cancel}
             onApply={id=>void addSelectedToCollection(id)}/>}
-          {libraryState==='loading'?<div className="library-wait" role="status">正在读取本地文献库…<progress/></div>:libraryState==='error'?<div className="library-wait" role="alert">读取文献库失败<button className="button secondary" onClick={()=>{showLibrary('loading');void refresh().catch(e=>notify(errorText(e),true));}}>重新读取</button></div>:!visible.length?<div className="empty-library"><div className="paper-illustration"><div className="paper-back"/><div className="paper-front"><span/><strong/><i/><i/><i/><div/><i/><i/></div><span className="illustration-bookmark"><BookMarked size={23}/></span></div><h2>{search?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':collectionFilter!=='all'?'此分区暂无文献':'为下一次发现，留一张书桌'}</h2><p>{search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div>:<div className={`paper-table${grid?" paper-grid":""}${paperSelection.selecting?" is-selecting":""}`}><div className="table-heading">{paperSelection.selecting&&<span aria-hidden="true"/>}<span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{visible.map(p=><article className={`paper-row${paperSelection.picked.has(p.id)?" paper-picked":""}`} key={p.id}>{paperSelection.selecting&&<label className="paper-selection"><input type="checkbox" aria-label={`选择文献：${p.title}`} disabled={batchBusy} checked={paperSelection.picked.has(p.id)} onChange={event=>paperSelection.toggle(p.id,event.target.checked)}/></label>}<button className="paper-open" title={p.title} onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.parent_id?`${collections.find(parent=>parent.id===c.parent_id)?.name??""} / ${folderName(c,collections)}`:c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>setAssignFor(null)}>关闭</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" title="从聪读移除文献" disabled={batchBusy||removingPapers.has(p.id)} onClick={()=>void remove(p)}><Trash2 size={16}/></button></div></article>)}</div>}
-          <div className="library-footer"><ShieldCheck size={15}/><span>PDF、笔记与译文缓存保存在本地。使用模型时，文本只发送至你配置的服务。</span><ReadingLog open={openSource}/><button className="text-button" title="导出本地数据库、PDF、插图和网页附件，含回收站。文件未加密，不含账户和设置。" disabled={backingUp} onClick={backup}>{backingUp?"正在备份并校验…":"备份文献库"}</button><button className="text-button" disabled={backingUp} onClick={restoreLibrary}>恢复到新目录</button></div>
+          {libraryState==='loading'?<div className="library-wait" role="status">正在读取本地文献库…<progress/></div>:libraryState==='error'?<div className="library-wait" role="alert">读取文献库失败<button className="button secondary" onClick={()=>{showLibrary('loading');void refresh().catch(e=>notify(errorText(e),true));}}>重新读取</button></div>:!visible.length?<div className="empty-library"><EmptyLibraryArt/><div className="studio-empty-copy"><h2>{search||rule?'没有找到匹配的文献':filter==='favorite'?'把值得重读的论文收藏在这里':collectionFilter!=='all'?'此分区暂无文献':'为下一次发现，留一张书桌'}</h2><p>{rule?'试试调整筛选条件，或清除筛选。':search?'试试其他关键词。':'将 PDF 拖到窗口，或点击导入，在原文旁翻译、记录。'}</p>{!search&&!rule&&<button className="button primary" onClick={()=>importPapers()}><Plus size={17}/>导入第一篇文献</button>}<button className="text-button" onClick={demo}>先看看阅读示例 <ArrowUpRight size={15}/></button></div></div>:<div ref={tableRef} data-virtual={virtual} className={`paper-table${grid?" paper-grid":""}${paperSelection.selecting?" is-selecting":""}`}><div className="table-heading">{paperSelection.selecting&&<span aria-hidden="true"/>}<span>文献</span><span>阅读进度</span><span>笔记</span><span/></div>{virtual&&spacer(first)}{visible.slice(startRow,endRow).map(p=><article className={`paper-row${paperSelection.picked.has(p.id)?" paper-picked":""}`} key={p.id}>{paperSelection.selecting&&<label className="paper-selection"><input type="checkbox" aria-label={`选择文献：${p.title}`} disabled={batchBusy} checked={paperSelection.picked.has(p.id)} onChange={event=>paperSelection.toggle(p.id,event.target.checked)}/></label>}<button className="paper-open" title={p.title} onClick={()=>openPaper(p)}><span className="document-cover"><FileText size={24}/><small>{p.source_type==='metadata'?'条目':p.source_type&&p.source_type!=='pdf'?'网页':'PDF'}</small></span><span><strong>{p.title}</strong><small>{p.pages?`${p.pages} 页`:p.source_type==='metadata'?'未附 PDF':'等待解析'}<span className="meta-separator"/>{new Date(p.created).toLocaleDateString('zh-CN')}{p.tags&&` · ${p.tags}`}</small></span></button><div className="paper-progress"><span>{p.pages?Math.round((p.page/p.pages)*100):0}%</span><div><i style={{width:(p.pages?p.page/p.pages*100:0)+'%'}}/></div></div><span className="note-count"><StickyNote size={15}/>{p.note_count||0}</span><div className="row-actions">{p.metadata&&p.metadata!=='{}'&&<button className="icon-button" aria-label={`采集信息：${p.title}`} onClick={()=>setCaptureInfo(p)}><FileText size={16}/></button>}<div className="collection-assign"><button type="button" className="icon-button" aria-label={`分区：${p.title}`} onClick={()=>setAssignFor(assignFor===p.id?null:p.id)}><FolderPlus size={16}/></button>{assignFor===p.id&&<div className="collection-pop" role="menu">{collections.length?collections.map(c=><label key={c.id} className="collection-option"><input type="checkbox" checked={!!p.collection_ids?.includes(c.id)} onChange={e=>toggleCollection(p.id,c.id,e.target.checked)}/>{c.parent_id?`${collections.find(parent=>parent.id===c.parent_id)?.name??""} / ${folderName(c,collections)}`:c.name}</label>):<p className="muted">还没有分区</p>}<button type="button" className="text-button" onClick={()=>setAssignFor(null)}>关闭</button></div>}</div><button className={`icon-button ${p.favorite?'starred':''}`} aria-label={p.favorite?'取消收藏':'收藏文献'} onClick={()=>favorite(p)}><Star size={17} fill={p.favorite?'currentColor':'none'}/></button><button className="icon-button subtle-danger" aria-label="移除文献" title="从聪读移除文献" disabled={batchBusy||removingPapers.has(p.id)} onClick={()=>void remove(p)}><Trash2 size={16}/></button></div></article>)}{virtual&&spacer(Math.ceil((visible.length-endRow)/columns))}</div>}
+          <div className="library-footer"><ShieldCheck size={15}/><span>PDF、笔记与译文缓存保存在本地。使用模型时，文本只发送至你配置的服务。</span><ReadingLog open={openSource}/><LibraryCare/><button className="text-button" title="导出本地数据库、PDF、插图和网页附件，含回收站。文件未加密，不含账户和设置。" disabled={backingUp} onClick={backup}>{backingUp?"正在备份并校验…":"备份文献库"}</button><button className="text-button" disabled={backingUp} onClick={restoreLibrary}>恢复到新目录</button></div>
         </section>
       </>):active.source_type&&active.source_type!=='pdf'?<CaptureDetails paper={active} home={home} notify={notify}/>:(<>
+        {autoBars&&barsHidden&&<button className="restore-bars" aria-label="显示阅读工具栏" onClick={()=>hideBars(false)}>⌄ 工具栏</button>}
         <header className="reader-top"><button className="icon-button" onClick={home} aria-label="返回文献库"><ChevronLeft size={20}/></button><div className="reader-title" title={`${active.title}${active.parser==='docling'?' · Docling 增强解析':' · 基础文字提取'}${busy?` · ${busy}`:''}`}><strong>{active.title}</strong></div><div className="segmented"><button className={mode==='pdf'?'active':''} onClick={()=>switchMode('pdf')}><Columns2 size={15}/>原版</button><button className={mode==='reflow'?'active':''} onClick={()=>switchMode('reflow')}><AlignLeft size={15}/>重排</button></div>
 
           <div className="reader-ink">
@@ -1062,20 +1367,35 @@ export default function App(){
             </div>}
           </div>
           {mode==='reflow'&&<div className="reflow-inline">
-            <label className="reflow-auto-toggle" title="可见段落与后 4 段自动翻译"><input type="checkbox" aria-label="自动翻译可见段落及后四段" checked={autoTranslate} onChange={e=>changeAutoTranslate(e.target.checked)}/>自动翻译</label>
+            <label className="reflow-auto-toggle" title={prefetch?"可见段落与后 "+prefetch+" 段自动翻译":"仅翻译当前可见段落"}><input type="checkbox" aria-label={prefetch?"自动翻译可见段落及后 "+prefetch+" 段":"自动翻译可见段落"} checked={autoTranslate} onChange={e=>changeAutoTranslate(e.target.checked)}/>自动翻译</label>
             <label className="reflow-auto-toggle"><input type="checkbox" aria-label="重点高亮" checked={highlightOn} onChange={e=>toggleHighlight(e.target.checked)} disabled={highlightBusy}/>重点高亮</label>
             {highlightBusy&&<span className="highlight-busy"><LoaderCircle size={12} className="spin"/>分析中…</span>}
-            {reflowTask?<button className="button secondary small" onClick={()=>{setAutoTranslate(false);stopReflow();notify('翻译已停止，已完成的译文已保留');}}>{reflowTask.batch?'停止全文翻译':'取消翻译'}</button>:<button className="button primary small" disabled={!!task||!!busy||settingsOpen||!blocks.length} onClick={()=>translateReflow()}><Languages size={14}/>全文翻译</button>}
+            {reflowTask?<button className="button secondary small" onClick={()=>{setAutoTranslate(false);if(reflowTask?.batch){currentPlan.current=null;void persistPlan(active.id,null);}stopReflow();notify('翻译已停止，已完成的译文已保留');}}>{reflowTask.batch?'停止全文翻译':'取消翻译'}</button>:<button className="button primary small" disabled={!!task||!!busy||settingsOpen||!blocks.length} onClick={()=>translateReflow()}><Languages size={14}/>全文翻译</button>}
             {reflowTask?.batch&&<progress aria-label="翻译进度" value={reflowTask.done} max={reflowTask.total}/>}
             <span className="reflow-status">{reflowTask?(reflowTask.automatic?'翻译中…':`${reflowTask.done} / ${reflowTask.total} 段`):`已译 ${reflowDone}/${reflowTotal}`}</span>
           </div>}
-          <div className="page-controls"><button className="icon-button" disabled={page<=1} onClick={()=>goPage(page-1)} aria-label="上一页"><ChevronLeft size={17}/></button><input aria-label="当前页码" type="number" min="1" max={pdf?.numPages||1} value={page} onChange={e=>goPage(Number(e.target.value))}/><span>/ {pdf?.numPages||active.pages||'—'}</span><button className="icon-button" disabled={page>=(pdf?.numPages||1)} onClick={()=>goPage(page+1)} aria-label="下一页"><ChevronRight size={17}/></button></div><div className="zoom-controls"><button className="icon-button" onClick={()=>setZoom(Math.max(.6,zoom-.1))} aria-label="缩小"><Minus size={15}/></button><span>{Math.round(zoom*100)}%</span><button className="icon-button" onClick={()=>setZoom(Math.min(2,zoom+.1))} aria-label="放大"><Plus size={15}/></button></div><button className={`icon-button ${active.favorite?'starred':''}`} aria-label="收藏当前文献" onClick={()=>favorite(active)}><Star size={18} fill={active.favorite?'currentColor':'none'}/></button><FocusButton toggle={toggleFocus}/><MoreTools theme={appearance} reading={!busy&&!!blocks.length} importing={importing} chapter={()=>setChapterOpen(true)} importPdf={()=>void importPapers()}/><button className="icon-button" aria-label="模型设置" onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button><button className="icon-button" onClick={()=>setRightOpen(!rightOpen)} aria-label={rightOpen?'收起工具栏':'展开工具栏'}>{rightOpen?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button></header>
+          <div className="page-controls"><button className="icon-button" disabled={page<=1} onClick={()=>goPage(page-1)} aria-label="上一页"><ChevronLeft size={17}/></button><PageNumber key={active.id} page={page} total={pdf?.numPages||active.pages||1} go={goPage}/><span>/ {pdf?.numPages||active.pages||'—'}</span><button className="icon-button" disabled={page>=(pdf?.numPages||1)} onClick={()=>goPage(page+1)} aria-label="下一页"><ChevronRight size={17}/></button></div><div className="zoom-controls"><button className="icon-button" onClick={()=>adjustZoom(-1)} aria-label="缩小"><Minus size={15}/></button><span>{Math.round(zoom*100)}%</span><button className="icon-button" onClick={()=>adjustZoom(1)} aria-label="放大"><Plus size={15}/></button></div><button className={`icon-button ${active.favorite?'starred':''}`} aria-label="收藏当前文献" onClick={()=>favorite(active)}><Star size={18} fill={active.favorite?'currentColor':'none'}/></button><FocusButton toggle={toggleFocus}/><MoreTools theme={appearance} reading={!busy&&!!blocks.length} importing={importing} chapter={()=>setChapterOpen(true)} importPdf={()=>void importPapers()}/><button className="icon-button" aria-label="模型设置" onClick={()=>setSettingsOpen(true)}><Settings2 size={18}/></button><button className="icon-button" onClick={()=>setRightOpen(!rightOpen)} aria-label={rightOpen?'收起工具栏':'展开工具栏'}>{rightOpen?<PanelLeftClose size={19}/>:<PanelLeftOpen size={19}/>}</button></header>
+        {pdf&&!openingError&&<ReadingProgress key={'reading-progress:'+active.id} root={readingRef} mode={mode} total={pdf.numPages}/>}
         {immersive&&<FocusButton active toggle={toggleFocus}/>}
         {busy&&pdf&&<BusyLine text={busy}/>}
-        {finding&&pdf&&<PaperFind pdf={pdf} mode={mode} area={readingRef} go={n=>void goPage(n)} close={()=>find(false)}/>}
-        <ReadingDesk controls={<>
-          <PaperOutline key={'outline:'+active.id} pdf={pdf} blocks={readingBlocks} go={goPage}/>
+        {finding&&pdf&&<PaperFind key={active.id} pdf={pdf} mode={mode} language={languageView} area={readingRef} go={n=>{
+          if(!searchStarted.current){rememberJump();searchStarted.current=true}
+          void goPage(n,undefined,false)
+        }} close={()=>find(false)}/>}
+        <ReadingDesk mode={mode} zoom={zoom} resume={resume} tab={tab} controls={<>
+          {(!!previous.current.length||!!following.current.length)&&<span className="jump-buttons">
+            <button aria-label="返回阅读位置" title="返回阅读位置 · Alt + Shift + ←" disabled={!previous.current.length} onClick={()=>travel(false)}>↶</button>
+            <button aria-label="前进阅读位置" title="前进阅读位置 · Alt + Shift + →" disabled={!following.current.length} onClick={()=>travel(true)}>↷</button>
+          </span>}
+          {mode==='reflow'&&<select aria-label="双语显示" title="双语可悬停对照，逐句对照按句序排列。未翻译处保留原文" value={languageView} onChange={e=>{
+            if(!finding)positionPending.current=readCurrentPosition()??null;
+            setLanguageView(e.target.value);
+            try{localStorage.setItem('congdu.languageView',e.target.value)}catch{notify('仅本次生效')}
+          }}>{['原文','双语','逐句对照','纯译文'].map(label=><option key={label}>{label}</option>)}</select>}
           <button disabled={!pdf} title="Ctrl + F" onClick={()=>find(v=>!v)}>文内查找</button>
+          <button title="点击正文段落后打开；拖选文字也可使用浮层翻译" disabled={!selected||!quote.trim()} onClick={()=>setTranslationOpen(true)}>选段翻译</button>
+          <button disabled={!!task||!!reflowTask&&!reflowTask.automatic} onClick={()=>{setTermsOpen(true);void learningTools(openSource,readingBlocks,{onTermsChanged:reloadCurrentTranslations,onClose:()=>setTermsOpen(false)});}}>本文术语</button>
+          <TranslationUsage budget={autoBudget} prefetch={prefetch} change={changePrefetch} available={Object.values(translations).filter(Boolean).length} discarded={discarded} waiting={Math.max(0,(reflowTask?.total||0)-(reflowTask?.done||0)-(reflowTask?.blockIds.length||0))} working={reflowTask?.blockIds.length||0} reloading={reloadingCache}/>
           <ReadingLog key={'log'+active.id} docId={active.id} page={page} total={pdf?.numPages} locked={!!busy||!!task||!!reflowTask?.batch}
             open={(id,n)=>{find(false);if(id===active.id)void goPage(n);else void openSource(id,n);}}/>
           <ReaderControls key={active.id} page={page} total={pdf?.numPages||active.pages||1} blocks={readingBlocks} translations={translations}
@@ -1088,25 +1408,26 @@ export default function App(){
           run={range=>void translateReflow(undefined,false,range)}
           disabled={!!task||!!busy||!!reflowTask||settingsOpen||!readingBlocks.length}
           active={!!reflowTask?.batch} paused={pausedPlan} count={reflowTask?.total||0} done={reflowTask?.done||0}
-          discard={()=>{currentPlan.current=null;setPausedPlan(null);}} pause={()=>{setPausedPlan(currentPlan.current);stopReflow();notify('已暂停，继续时会跳过已完成的段落');}}
+          discard={()=>{currentPlan.current=null;setPausedPlan(null);void persistPlan(active.id,null);}} pause={()=>{setPausedPlan(currentPlan.current);stopReflow();notify('已暂停，继续时会跳过已完成的段落');}}
           navigate={delta=>void goPage(page+delta)} toggle={()=>switchMode(mode==='pdf'?'reflow':'pdf')}
-          zoom={d=>setZoom(d?Math.max(.6,Math.min(2,Math.round((zoom+d*.1)*10)/10)):1)}/></>} active={active} papers={papers} page={page} blocks={blocks} pdf={pdf} original={jumpOriginal}
+          zoom={adjustZoom} textStyle={textStyle} changeStyle={changeStyle}/></>} active={active} papers={papers} page={page} blocks={blocks} readingBlocks={readingBlocks} pdf={pdf} original={jumpOriginal} mention={jumpFigureMention} outlinePosition={outlinePosition} jumpOutline={jumpOutline} outlineVisibility={outlineVisibility} preserveFigureLayout={preserveFigureLayout} pauseFigureAuto={clearAutoQueue}
           tools={rightOpen} setTools={setRightOpen} translations={translations} home={home} choose={openPaper} disabled={!!busy||!!task||!!reflowTask?.batch}>
-          <section className="reading-area" ref={readingRef} onScrollCapture={handleReadingScroll} onMouseUp={captureSelection} onContextMenu={openPickMenu}>
+          <section className="reading-area" data-journal={textStyle.journal!==false||undefined} data-dots={textStyle.dots!==false||undefined} style={styleVars(textStyle)} data-focus-paragraph={textStyle.focus&&!finding&&!inkOn||undefined} data-width={textStyle.width||undefined} data-spacing={textStyle.spacing||undefined} data-font={textStyle.font==='默认'?undefined:textStyle.font} data-language={languageView} onMouseMove={mode==='reflow'&&languageView==='双语'?pairSentence:undefined} onMouseLeave={clearPair} ref={readingRef} onPointerDownCapture={recordPdfPointer} onScrollCapture={handleReadingScroll} onMouseUp={captureSelection} onContextMenu={openPickMenu}>
             {active.error&&<div className="parser-notice">{active.error}</div>}
-            {openingError?<div className="library-wait" role="alert"><strong>无法打开文献</strong><span>{openingError}</span><button className="button secondary" onClick={()=>void openPaper(active)}>重试打开</button></div>:mode==='pdf'?(pdf?<PdfDocument questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} page={page} zoom={zoom} blocks={blocks} notes={notes} selected={selected?.id??null} highlightColors={manualColors} manualHighlights={Object.values(highlights).flat().filter(span=>span.type==='manual'&&(span.target??'source')==='source')} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='pdf')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} onSelect={selectBlock}/>:<div className="reader-loading"><LoaderCircle size={26} className="spin"/><p>{busy||'正在准备阅读页面…'}</p></div>):<ReflowReader questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} onOriginal={jumpOriginal} container={reflowRef} zoom={zoom} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='reflow')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} blocks={displayedBlocks} preview={!readingBlocks.length&&previewBlocks.length>0} notes={notes} selected={selected?.id??null} translations={translations} errors={translationErrors} task={reflowTask} disabled={!!task||!!busy||settingsOpen} busy={busy} settings={settings} autoTranslate={autoTranslate} onAutoChange={changeAutoTranslate} highlights={highlights} highlightOn={highlightOn} highlightBusy={highlightBusy} onHighlightChange={toggleHighlight} onSelect={b=>{if(b.id.startsWith('preview:'))return;selectBlock(b);if(page!==b.page){setPage(b.page);api('update',active.id,{page:b.page});}}} onEdit={b=>{const docId=active.id;void editTranslation(docId,b,translations[b.id],(text:string)=>{
+            {openingError?<div className="library-wait" role="alert"><strong>无法打开文献</strong><span>{openingError}</span><button className="button secondary" onClick={()=>void openPaper(active)}>重试打开</button></div>:mode==='pdf'?(pdf?<PdfDocument questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} page={page} zoom={zoom} blocks={blocks} notes={notes} selected={selected?.id??null} highlightColors={manualColors} manualHighlights={Object.values(highlights).flat().filter(span=>span.type==='manual'&&(span.target??'source')==='source')} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='pdf')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} onSelect={selectBlock}/>:<div className="reader-loading"><LoaderCircle size={26} className="spin"/><p>{busy||'正在准备阅读页面…'}</p></div>):<ReflowReader academic={textStyle.academic!==false} finding={finding} sentenceMode={!finding&&languageView==='逐句对照'} onWidth={width=>changeStyle({...textStyle,width})} questions={questions} onQuestion={openQuestion} docId={active.id} pdf={pdf} onOriginal={jumpOriginal} container={reflowRef} zoom={zoom} inkStrokes={inkStrokes.filter(stroke=>stroke.mode==='reflow')} inkActive={inkOn} inkColor={inkColor} inkWidth={inkWidth} onInkCommit={commitInk} blocks={displayedBlocks} preview={!readingBlocks.length&&previewBlocks.length>0} notes={notes} selected={selected?.id??null} translations={translations} errors={translationErrors} task={reflowTask} disabled={!!task||!!busy||settingsOpen||termsOpen||reloadingCache} busy={busy} settings={settings} autoTranslate={autoTranslate} budgetPaused={autoBudget.exhausted} prefetch={prefetch} onAutoQueueClear={clearAutoQueue} onAutoChange={changeAutoTranslate} highlights={highlights} highlightOn={highlightOn} highlightBusy={highlightBusy} onHighlightChange={toggleHighlight} onSelect={b=>{if(b.id.startsWith('preview:'))return;selectBlock(b);if(page!==b.page){setPage(b.page);api('update',active.id,{page:b.page});}}} onEdit={b=>{const docId=active.id;void editTranslation(docId,b,translations[b.id],(text:string)=>{
                 if(activeRef.current!==docId)return;
                 translationEpoch.current++;
                 setTranslations(old=>({...old,[b.id]:text}));
                 if(selected?.id===b.id&&quote===b.text)setTranslation(text);
-              });}} onTranslate={translateReflow} onStop={()=>{setAutoTranslate(false);stopReflow();notify('翻译已停止，已完成的译文已保留');}} onUsage={()=>api('authUsage')}/>}
+              });}} onTranslate={translateReflow} onStop={()=>{setAutoTranslate(false);if(reflowTask?.batch){currentPlan.current=null;void persistPlan(active.id,null);}stopReflow();notify('翻译已停止，已完成的译文已保留');}} onUsage={()=>api('authUsage')}/>}
             {binding&&<div className="reading-bind-banner" role="status">在重排{binding.target==='translation'?'译文':'正文'}中圈选位置，再点「绑定到此处」。<button className="text-button" onClick={()=>setBinding(null)}>取消绑定</button></div>}
-            <footer className="reader-bottom"><span><span className="status-dot"/>{blocks.length} 个内容块 · {notes.length} 条笔记</span><button className="text-button" disabled={!!busy||active.parser==='pending'} onClick={openCorrection}><Pencil size={14}/>{correction?'继续纠错':'纠正本页'}</button><button className="text-button" disabled={!!busy} onClick={()=>setReviewOpen(true)}>标记核对{reviewItems.length>0&&<strong className="review-count">{reviewItems.length}</strong>}</button><button className="text-button" disabled={!!busy||!!correction} onClick={enhance}><ScanText size={14}/>{parserReady?'增强解析':'配置增强解析'}</button>{active.parser!=='pending'&&<button className="text-button" disabled={!!busy||!!correction} onClick={reparse}><RefreshCw size={14}/>重新解析</button>}</footer>
+            {pdf&&pdf.numPages>1&&!openingError&&<ReadingRail key={active.id} docId={active.id} pdf={pdf} blocks={displayedBlocks} page={page} notes={notes}
+              jump={n=>{find(false);void goPage(n)}}/>}
+            <footer className="reader-bottom">{draftStatus&&<span className="draft-status" role="status">{draftStatus}</span>}<span><span className="status-dot"/>{blocks.length} 个内容块 · {notes.length} 条笔记</span><button className="text-button" disabled={!!busy||active.parser==='pending'} onClick={openCorrection}><Pencil size={14}/>{correction?'继续纠错':'纠正本页'}</button><button className="text-button" disabled={!!busy} onClick={()=>setReviewOpen(true)}>标记核对{reviewItems.length>0&&<strong className="review-count">{reviewItems.length}</strong>}</button><button className="text-button" disabled={!!busy||!!correction} onClick={enhance}><ScanText size={14}/>{parserReady?'增强解析':'配置增强解析'}</button>{active.parser!=='pending'&&<button className="text-button" disabled={!!busy||!!correction} onClick={reparse}><RefreshCw size={14}/>重新解析</button>}</footer>
           </section>
-          <aside className={`tools-panel${rightOpen?'':' collapsed'}`} style={rightOpen?{width:toolsWidth}:undefined} id="reader-tools-panel" aria-label="阅读工具">{rightOpen&&<div className="tools-resizer" role="separator" aria-orientation="vertical" aria-label="调整工具栏宽度" title="拖动调整宽度，双击恢复默认" onPointerDown={startResize} onDoubleClick={()=>{setToolsWidth(340);try{localStorage.setItem('congdu.toolsWidth','340');}catch{}}}/>}<div className="tools-panel-heading"><div className="tool-tabs">{[{id:'translate',label:'翻译',icon:Languages},{id:'notes',label:'笔记',icon:StickyNote},{id:'chat',label:'问答',icon:MessageSquare}].map(t=><button className={tab===t.id?'active':''} key={t.id} onClick={()=>{setTab(t.id as Tab);setRightOpen(true);}}><t.icon size={16}/><span>{t.label}</span>{t.id==='notes'&&notes.length>0&&<small>{notes.length}</small>}</button>)}</div><button className="icon-button tools-panel-toggle" onClick={()=>setRightOpen(open=>!open)} aria-label={rightOpen?'收起左侧边栏':'展开左侧边栏'} title={rightOpen?'收起左侧边栏':'展开左侧边栏'} aria-expanded={rightOpen} aria-controls="reader-tools-panel">{rightOpen?<PanelLeftClose size={18}/>:<PanelLeftOpen size={18}/>}</button></div>
-            {tab==='translate'?<div className="tool-content translation-tool"><div className="tool-section-title"><span>原文</span><span className="language-badge">{selected?`第 ${selected.page} 页`:'待选择'}</span></div>{selected?<div className="source-quote">{quote}</div>:<div className="empty-tool"><Languages size={30}/><h3>从一个段落开始</h3><p>拖选原文，或在重排模式中点击段落。译文会显示在这里。</p></div>}<div className="translation-actions"><button className="button primary" onClick={translate} disabled={!selected||!!task||!!reflowTask}>{task?.type==='translate'?<LoaderCircle size={16} className="spin"/>:<Languages size={16}/>}翻译选中内容</button>{task?.type==='translate'&&<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button>}</div><div className="tool-section-title"><span>译文</span><button className="language-select" onClick={()=>setSettingsOpen(true)}>{settings?.target||'简体中文'}<ChevronDown size={12}/></button></div>{translation?<><div className="translated-text">{translation}</div><TranslationCheck source={quote} result={translation}/></>:<p className="translation-placeholder">{task?.type==='translate'?'模型正在翻译，请稍候…':'译文在生成后会缓存到本地。'}</p>}{selected&&<button className="button secondary save-quote" onClick={()=>{setTab('notes');setNoteText('');}}><StickyNote size={16}/>记录这段内容</button>}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}<div className="model-footnote"><span className="status-dot"/><button onClick={()=>setSettingsOpen(true)}>{settings?.model||'连接你的模型'}</button></div></div>:
-            tab==='notes'?<div className="tool-content notes-tool"><div className="notes-toolbar"><h3>阅读笔记 <span>{notes.length}</span></h3><button className="icon-button" aria-label="导出笔记" onClick={async()=>{try{if(await api('exportNotes',active.id))notify('Markdown 笔记已导出');}catch(e){notify(errorText(e),true);}}}><Download size={17}/></button></div><div className="note-composer">{quote&&<div className="note-quote-preview"><span>第 {selected?.page??page} 页</span><p>{quote}</p><button className="icon-button" aria-label="清除选中文本" onClick={()=>{setQuote('');setSelected(null);}}><X size={13}/></button></div>}<textarea aria-label="笔记内容" placeholder="记录你的理解、疑问或下一步想法…" value={noteText} onChange={e=>setNoteText(e.target.value)}/><div><span>保存在第 {selected?.page??page} 页</span><button className="button primary small" disabled={!quote.trim()&&!noteText.trim()} onClick={saveNote}><Plus size={14}/>保存笔记</button></div></div>{notes.length?<div className="notes-list">{notes.map(n=><article className="note-card" key={n.id}><header><span className={noteTurnId(n)?'note-kind qa':'note-kind'}>{n.answer_turn_id?'问答摘录':noteTurnId(n)?'问答要点':'阅读笔记'}</span><button className="page-link" onClick={()=>jumpCitation(n.block_id??'',n.page)}>第 {n.page} 页 <ArrowUpRight size={12}/></button><button className="icon-button subtle-danger" aria-label="删除笔记" onClick={async()=>{try{await api('deleteNote',n.id);setNotes(await api('notes',active.id));await refresh();}catch(e){notify(errorText(e),true);}}}><Trash2 size={14}/></button></header>{n.quote&&<blockquote>{n.quote}</blockquote>}{n.content&&<p>{n.content}</p>}{chat.some(turn=>turn.id===noteTurnId(n))&&<button className="text-button" onClick={()=>openQuestion(noteTurnId(n)!)}>查看问答 <ArrowUpRight size={12}/></button>}<time>{new Date(n.created).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></article>)}</div>:<div className="empty-tool compact"><StickyNote size={26}/><h3>把阅读变成自己的积累</h3><p>选中原文保存摘录，也可以直接写下想法。</p></div>}</div>:
-            <div className="tool-content chat-tool"><div className="chat-intro"><span className="assistant-icon"><MessageSquare size={22}/></span><h3>带着问题读论文</h3><p>可问论文内容，也可直接问概念、编程等其他问题；需要时检索文献库或联网查文献。</p></div>{!chat.length&&!task&&<div className="question-suggestions">{['这篇论文主要解决什么问题？','作者采用了什么方法？','哪些结论需要进一步验证？'].map(q=><button key={q} onClick={()=>ask(q)} disabled={!!task}>{q}<ArrowUpRight size={14}/></button>)}</div>}{task?.type==='chat'&&<div className="chat-pending"><LoaderCircle size={18} className="spin"/>正在生成回答…<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button></div>}{chat.map(turn=><div className={`reader-chat-turn${questionFocus?.id===turn.id?' qa-focused':''}`} key={turn.id} data-qa-turn={turn.id} tabIndex={-1}>
+          <aside className={`tools-panel${rightOpen?'':' collapsed'}`} style={rightOpen?{width:toolsWidth}:undefined} id="reader-tools-panel" aria-label="阅读工具">{rightOpen&&<div className="tools-resizer" role="separator" aria-orientation="vertical" aria-label="调整工具栏宽度" title="拖动调整宽度，双击恢复默认" onPointerDown={startResize} onDoubleClick={()=>{setToolsWidth(340);try{localStorage.setItem('congdu.toolsWidth','340');}catch{}}}/>}<div className="tools-panel-heading"><div className="tool-tabs">{[{id:'chat',label:'AI 问答',icon:MessageSquare},{id:'notes',label:'笔记',icon:StickyNote}].map(t=><button className={tab===t.id?'active':''} aria-pressed={tab===t.id} key={t.id} onClick={()=>{setTab(t.id as Tab);setRightOpen(true);}}><t.icon size={16}/><span>{t.label}</span>{t.id==='notes'&&notes.length>0&&<small>{notes.length}</small>}</button>)}</div><button className="icon-button tools-panel-toggle" onClick={()=>setRightOpen(open=>!open)} aria-label={rightOpen?'收起左侧边栏':'展开左侧边栏'} title={rightOpen?'收起左侧边栏':'展开左侧边栏'} aria-expanded={rightOpen} aria-controls="reader-tools-panel">{rightOpen?<PanelLeftClose size={18}/>:<PanelLeftOpen size={18}/>}</button></div>
+            {tab==='notes'?<div className="tool-content notes-tool"><div className="notes-toolbar"><h3>阅读笔记 <span>{notes.length}</span></h3><button className="icon-button" aria-label="导出笔记" onClick={async()=>{try{if(await api('exportNotes',active.id))notify('Markdown 笔记已导出');}catch(e){notify(errorText(e),true);}}}><Download size={17}/></button></div><div className="note-composer">{noteSource.quote&&<div className="note-quote-preview"><span>第 {noteSource.page} 页</span><p>{noteSource.quote}</p><button className="icon-button" aria-label="清除选中文本" onClick={()=>{setNoteAnchor(noteText?{block:null,quote:'',page:noteSource.page}:null);setQuote('');setSelected(null);}}><X size={13}/></button></div>}{noteAnchor&&quote&&(quote!==noteAnchor.quote||selected?.id!==noteAnchor.block?.id)&&<button className="text-button" onClick={()=>setNoteAnchor({block:selected,quote,page:selected?.page??page})}>改用当前选文</button>}<textarea aria-label="笔记内容" placeholder="记录你的理解、疑问或下一步想法…" value={noteText} onChange={e=>{setNoteAnchor(e.target.value?noteSource:null);setNoteText(e.target.value)}}/><div><span>保存在第 {noteSource.page} 页</span><button className="button primary small" disabled={!noteSource.quote.trim()&&!noteText.trim()} onClick={saveNote}><Plus size={14}/>保存笔记</button></div></div>{notes.length?<div className="notes-list">{notes.map(n=><article className="note-card" key={n.id}><header><span className={noteTurnId(n)?'note-kind qa':'note-kind'}>{n.answer_turn_id?'问答摘录':noteTurnId(n)?'问答要点':'阅读笔记'}</span><button className="page-link" onClick={()=>jumpCitation(n.block_id??'',n.page)}>第 {n.page} 页 <ArrowUpRight size={12}/></button><button className="icon-button subtle-danger" aria-label="删除笔记" onClick={async()=>{try{await api('deleteNote',n.id);setNotes(await api('notes',active.id));await refresh();}catch(e){notify(errorText(e),true);}}}><Trash2 size={14}/></button></header>{n.quote&&<blockquote>{n.quote}</blockquote>}{n.content&&<p>{n.content}</p>}{chat.some(turn=>turn.id===noteTurnId(n))&&<button className="text-button" onClick={()=>openQuestion(noteTurnId(n)!)}>查看问答 <ArrowUpRight size={12}/></button>}<time>{new Date(n.created).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></article>)}</div>:<div className="empty-tool compact"><StickyNote size={26}/><h3>把阅读变成自己的积累</h3><p>选中原文保存摘录，也可以直接写下想法。</p></div>}</div>:
+            <div className="tool-content chat-tool"><div className="assistant-chat-scroll">{!chat.length&&!task&&<div className="chat-intro"><span className="assistant-icon"><Sparkles size={22}/></span><h3>AI 阅读助手</h3><p>从当前论文出发，精读论证、方法与证据。也可手动输入其他问题。</p></div>}{!chat.length&&!task&&<QuestionPresets onChoose={prepareQuestion}/>}{task?.type==='chat'&&<div className="chat-pending"><LoaderCircle size={18} className="spin"/>正在生成回答…<button className="text-button" onClick={()=>api('cancel',task.id)}>取消</button></div>}{chat.map(turn=><div className={`reader-chat-turn${questionFocus?.id===turn.id?' qa-focused':''}`} key={turn.id} data-qa-turn={turn.id} tabIndex={-1}>
               <p className="reader-chat-question">{turn.question}</p>
               <div className="answer"><div className="reader-answer-text" data-answer-turn={turn.id} onMouseUp={captureSelection}>
                 <AnswerBody text={turn.answer} sources={turn.citations} onSource={c=>{
@@ -1121,7 +1442,7 @@ export default function App(){
                 }}><span>[{c.id}] {c.title||(c.page?'第 '+c.page+' 页':'文献')}</span><p>{c.text?.slice(0,150)}</p></button>)}
               </details>}
               <p className="retrieval-note">{turn.method}</p></div>
-            </div>)}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}{answerExcerpt&&<div className="reader-chat-excerpt"><span>引用回答</span><p>{answerExcerpt}</p><button className="icon-button" aria-label="移除引用回答" onClick={()=>setAnswerExcerpt('')}><X size={13}/></button></div>}{questionAnchor&&<div className="reader-chat-excerpt"><span>引用第 {questionAnchor.page} 页</span><button className="icon-button" aria-label="移除原文关联" onClick={()=>setQuestionAnchor(null)}><X size={13}/></button></div>}{readingAskError&&<p className="research-error" role="alert">{readingAskError}</p>}<form className="question-composer" onSubmit={e=>{e.preventDefault();ask();}}><textarea aria-label="文献问题" placeholder="输入问题，或继续追问…" value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();ask();}}}/><button type="submit" aria-label="发送问题" disabled={!question.trim()||!!task}><ArrowUp size={19}/></button></form><p className="chat-disclaimer">AI 可能出错，重要事实请核对来源。</p></div>}
+            </div>)}{settings?.provider==='chatgpt'&&<div className="plan-usage-banner"><span>使用 ChatGPT 套餐</span><button className="text-button" onClick={()=>api('authUsage')}>管理用量 <ArrowUpRight size={11}/></button></div>}{answerExcerpt&&<div className="reader-chat-excerpt"><span>引用回答</span><p>{answerExcerpt}</p><button className="icon-button" aria-label="移除引用回答" onClick={()=>setAnswerExcerpt('')}><X size={13}/></button></div>}{questionAnchor&&<div className="reader-chat-excerpt"><span>引用第 {questionAnchor.page} 页</span><button className="icon-button" aria-label="移除原文关联" onClick={()=>setQuestionAnchor(null)}><X size={13}/></button></div>}{readingAskError&&<p className="research-error" role="alert">{readingAskError}</p>}</div><label className="reading-search-scope" title="默认允许；发送后按问题需要检索文献。取消勾选后，此次问题不发起新的在线文献检索。"><input type="checkbox" checked={readingOnline} onChange={e=>setReadingSearchChoice(e.target.checked?'default':'disabled')} disabled={!!task}/>允许联网检索文献</label><form className="question-composer" onSubmit={e=>{e.preventDefault();ask();}}><textarea aria-label="文献问题" placeholder="输入问题，或继续追问…" value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();ask();}}}/><button type="submit" aria-label="发送问题" disabled={!question.trim()||!!task}><ArrowUp size={19}/></button></form><p className="chat-disclaimer">AI 可能出错，重要事实请核对来源。</p></div>}
           </aside>
         </ReadingDesk>
       </>)}
@@ -1129,7 +1450,8 @@ export default function App(){
     {captureInfo&&<div className="image-text-backdrop"><div className="capture-dialog" role="dialog" aria-modal="true" aria-label="采集文献信息"><CaptureDetails paper={captureInfo} home={()=>setCaptureInfo(null)} notify={notify}/></div></div>}
     {deviceSyncOpen&&<DeviceSyncDialog close={()=>setDeviceSyncOpen(false)}/>}
     {connectorOpen&&<ConnectorDialog close={()=>setConnectorOpen(false)}/>}
-    {settingsOpen&&<SettingsDialog close={()=>{setSettingsOpen(false);}} notify={notify} onSaved={s=>{stopReflow();if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setSettings(s);setTranslations({});setTranslationErrors({});setTranslation('');}}/>}
+    {translationOpen&&active&&<SelectedTranslationDialog selected={selected} quote={quote} translation={translation} status={translationStatus} busy={task?.type==='translate'} disabled={!selected||!!task||!!reflowTask||reloadingCache} target={settings?.target||'简体中文'} model={settings?.translationModel||settings?.model} chatgpt={settings?.provider==='chatgpt'} onTranslate={()=>void translate()} onCancel={()=>{if(task?.type==='translate')void api('cancel',task.id)}} onClose={()=>setTranslationOpen(false)} onSettings={()=>{setTranslationOpen(false);setSettingsOpen(true)}} onNote={()=>{setTranslationOpen(false);setRightOpen(true);setTab('notes')}} onUsage={()=>void api('authUsage')}/> }
+     {settingsOpen&&<SettingsDialog close={()=>{setSettingsOpen(false);}} notify={notify} onSaved={s=>{if(requestRef.current)api('cancel',requestRef.current);requestRef.current=null;setTask(null);setSettings(s);reloadCurrentTranslations();}}/>}
     {toast&&<div className={`toast ${toast.error?'error':''}`} role="status">{toast.error?<X size={17}/>:<Check size={17}/>}<span>{toast.message}</span>{toast.error&&/用量已达上限|无法使用 ChatGPT 套餐额度/.test(toast.message)&&<button className="button primary small" onClick={()=>api('authUsage')}>管理用量</button>}<button className="icon-button" onClick={()=>setToast(null)} aria-label="关闭提示"><X size={14}/></button></div>}
     {correction&&<ReadingToolsDialog key={correction.page} correction={correction} hidden={!correctionVisible} onClose={()=>setCorrection(null)} onSave={saveCorrection} onSource={block=>{setCorrectionVisible(false);jumpOriginal(block);}}/>}
     {reviewOpen&&<ReadingToolsDialog items={reviewItems} onClose={()=>setReviewOpen(false)} onBind={item=>{setReviewOpen(false);setBinding(item);switchMode('reflow',item.page);}}/>}

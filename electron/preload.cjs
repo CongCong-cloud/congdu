@@ -2,6 +2,11 @@ const {contextBridge,ipcRenderer,webUtils}=require('electron');
 const invoke=(channel)=>(...args)=>ipcRenderer.invoke(channel,...args);
 contextBridge.exposeInMainWorld('paperdesk',{
   learningRead:invoke('learning:read'),learningWrite:invoke('learning:write'),
+  careStatus:invoke('care:status'),careCheck:invoke('care:check'),careCancel:invoke('care:cancel'),
+  careRestore:invoke('care:restore'),careEnable:invoke('care:enable'),careDisable:invoke('care:disable'),
+  readerPlanRead:invoke('reader:planRead'),readerPlanWrite:invoke('reader:planWrite'),
+  readerResume:invoke('reader:resume'),readerSnapshot:invoke('reader:snapshot'),
+  readerDraftRead:invoke('reader:draftRead'),readerDraftWrite:invoke('reader:draftWrite'),
   draftRead:invoke('draft:read'),draftPut:invoke('draft:put'),draftClear:invoke('draft:clear'),
   evidenceAI:invoke('evidence:ai'),evidenceRead:invoke('evidence:read'),evidenceWrite:invoke('evidence:write'),evidenceExport:invoke('evidence:export'),
   exportAnnotations:invoke('reading:export'),readingLog:invoke('reading:log'),recordPage:invoke('reading:record'),allNotes:invoke('notes:list-all'),saveAnswerExcerpt:invoke('notes:save-answer-excerpt'),
@@ -43,7 +48,8 @@ contextBridge.exposeInMainWorld('paperdesk',{
   saveFigure:invoke('library:figure-save'),figure:invoke('library:figure'),
   update:invoke('library:update'),remove:invoke('library:remove'),trashList:invoke('library:trashList'),restore:invoke('library:restore'),purge:invoke('library:purge'),notes:invoke('notes:list'),saveNote:invoke('notes:save'),deleteNote:invoke('notes:delete'),exportNotes:invoke('notes:export'),
   settings:invoke('models:settings'),saveSettings:invoke('models:save-settings'),models:invoke('models:list'),
-  translate:invoke('models:translate'),analyze:invoke('models:analyze'),highlights:invoke('library:highlights'),addHighlight:invoke('highlights:add'),inkGet:invoke('ink:get'),collectionsList:invoke('collections:list'),createCollection:invoke('collections:add'),renameCollection:invoke('collections:rename'),removeCollection:invoke('collections:remove'),setCollection:invoke('collections:set'),addToCollection:invoke('collections:batch-add'),inkSave:invoke('ink:save'),removeHighlight:invoke('highlights:remove'),vocabList:invoke('vocab:list'),vocabAdd:invoke('vocab:add'),vocabRemove:invoke('vocab:remove'),researchSearch:invoke('research:search'),researchAsk:invoke('research:ask'),researchResume:invoke('research:resume'),cachedTranslations:invoke('models:cached-translations'),ask:invoke('models:ask'),cancel:invoke('models:cancel'),
+  translate:invoke('models:translate'),analyze:invoke('models:analyze'),highlights:invoke('library:highlights'),addHighlight:invoke('highlights:add'),inkGet:invoke('ink:get'),collectionsList:invoke('collections:list'),createCollection:invoke('collections:add'),renameCollection:invoke('collections:rename'),removeCollection:invoke('collections:remove'),setCollection:invoke('collections:set'),addToCollection:invoke('collections:batch-add'),inkSave:invoke('ink:save'),removeHighlight:invoke('highlights:remove'),vocabList:invoke('vocab:list'),vocabAdd:invoke('vocab:add'),vocabRemove:invoke('vocab:remove'),researchSearch:invoke('research:search'),researchAsk:invoke('research:ask'),researchResume:invoke('research:resume'),cachedTranslations:invoke('models:cached-translations'),translationStats:invoke('models:translation-stats'),translationBudgetStatus:invoke('models:translation-budget-status'),translationBudgetLimit:invoke('models:translation-budget-limit'),translationBudgetReset:invoke('models:translation-budget-reset'),
+  onTranslationBudget:callback=>{const listener=(_event,status)=>callback(status);ipcRenderer.on('models:translation-budget-changed',listener);return ()=>ipcRenderer.removeListener('models:translation-budget-changed',listener);},ask:invoke('models:ask'),cancel:invoke('models:cancel'),
   doclingStatus:invoke('parser:status'),enhance:invoke('parser:enhance'),confirmReparse:invoke('parser:reparse-confirm'),
   authStatus:invoke('auth:status'),authLogin:invoke('auth:login'),authCancel:invoke('auth:cancel'),authLogout:invoke('auth:logout'),authUsage:invoke('auth:usage'),
   authAcknowledge:invoke('auth:acknowledge'),

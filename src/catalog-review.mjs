@@ -43,3 +43,40 @@ export function previewMerge(docs,primary){
   if(union(p=>p.pages).length>1)conflicts.push('页数');
   return {main,conflicts,tags:union(p=>String(p.tags||'').split(/[,，;；]/).map(t=>t.trim())),folders:union(p=>p.collection_ids||[]),notes:docs.reduce((n,p)=>n+Number(p.note_count||0),0)};
 }
+export function publicationYear(p){
+  const m=metadata(p);
+  const year=[m.date,m.year].join(' ').match(/(?:^|\D)((?:1[5-9]|20|21)\d{2})(?!\d)/);
+  return year?+year[1]:0;
+}
+export function ruleMatches(p,rule,searchText){
+  if(!rule)return true;
+  if(rule.from||rule.to){
+    const year=publicationYear(p);
+    if(!year||year<Number(rule.from)||rule.to&&year>Number(rule.to))return false;
+  }
+  if(rule.notes==='yes'&&!p.note_count||rule.notes==='no'&&p.note_count)return false;
+  if(rule.favorite&&!p.favorite||rule.unread&&p.last_opened)return false;
+  return rule.terms.trim().toLowerCase().split(/\s+/).every(t=>searchText.includes(t));
+}
+
+// Rank local suggestions by overlapping title and tag terms. Do not infer citations.
+export function relatedPapers(papers,active){
+  const terms=p=>words([p.title,p.tags].join(' '));
+  const source=terms(active),count=new Map();
+  if(!source.size)return [];
+  const candidates=[];
+  for(const paper of papers){
+    if(paper.id===active.id)continue;
+    const set=terms(paper);
+    const shared=[...set].filter(t=>source.has(t));
+    if(!shared.length)continue;
+    for(const t of shared)count.set(t,(count.get(t)||0)+1);
+    candidates.push({paper,shared,size:set.size});
+  }
+  const weight=t=>Math.log(1+papers.length/(count.get(t)+1));
+  return candidates.map(({paper,shared,size})=>{
+    shared.sort((a,b)=>weight(b)-weight(a));
+    const score=shared.reduce((sum,t)=>sum+weight(t),0)/Math.sqrt(size*source.size);
+    return {paper,shared:shared.slice(0,5),score};
+  }).sort((a,b)=>b.score-a.score);
+}

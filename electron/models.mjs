@@ -109,12 +109,12 @@ export class ModelClient{
     this.running--;
     while(this.waiting.length){const entry=this.waiting.shift();if(entry.signal.aborted)continue;this.running++;entry.resolve();break;}
   }
-  async request(route,payload,externalSignal){
+  async request(route,payload,externalSignal,onDispatch){
     const c=validateSettings(this.getConfig());let key=await this.getKey();if(c.provider==='openai'&&!key)throw new Error('尚未配置 OpenAI API 密钥。请在模型设置中填写后再连接 GPT。');if(c.provider==='deepseek'&&!key)throw new Error('尚未配置 DeepSeek API 密钥。请在模型设置中填写后再连接 DeepSeek。');const headers={'Content-Type':'application/json'};if(c.provider==='chatgpt'&&payload)headers.Accept='text/event-stream';if(key)headers.Authorization=`Bearer ${key}`;
     const signals=[AbortSignal.timeout(payload?180000:10000)];if(externalSignal)signals.push(externalSignal);
     const options={method:payload?'POST':'GET',headers,body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.any(signals),redirect:'error',credentials:'omit',cache:'no-store'};
-    let res;try{res=await this.fetcher(`${c.baseUrl}/${route}`,options);
-      if(c.provider==='chatgpt'&&res.status===401){try{await res.body?.cancel();}catch{}key=await this.getKey(true);headers.Authorization=`Bearer ${key}`;res=await this.fetcher(`${c.baseUrl}/${route}`,options);}
+    let res;try{if(externalSignal?.aborted)throw new Error("操作已取消。");onDispatch?.();res=await this.fetcher(`${c.baseUrl}/${route}`,options);
+      if(c.provider==='chatgpt'&&res.status===401){try{await res.body?.cancel();}catch{}key=await this.getKey(true);headers.Authorization=`Bearer ${key}`;if(externalSignal?.aborted)throw new Error('操作已取消。');onDispatch?.();res=await this.fetcher(`${c.baseUrl}/${route}`,options);}
     }catch(e){
       if(externalSignal?.aborted)throw new Error('操作已取消。');
       if(e.name==='TimeoutError')throw new Error('模型响应超时。请减小文本长度或换用更小的模型。');
@@ -128,7 +128,7 @@ export class ModelClient{
     return data;
   }
   async models(){const provider=this.getConfig().provider,data=await this.request('models');if(provider==='chatgpt')return (data.models??[]).filter(m=>m.visibility==='list'&&typeof m.slug==='string').map(m=>({id:m.slug,name:typeof m.display_name==='string'?m.display_name:m.slug})).slice(0,200);return (data.data??[]).filter(x=>typeof x.id==='string').map(x=>({id:x.id,name:x.id})).slice(0,200);}
-  async completion(messages,requestId,purpose='qa'){
+  async completion(messages,requestId,purpose='qa',onDispatch){
     const c=validateSettings(this.getConfig()),model=modelFor(c,purpose);if(!model)throw new Error('请先在模型设置中选择或输入一个模型名称。');
     if(typeof requestId!=='string'||requestId.length>100||this.active.has(requestId))throw new Error('请求标识不正确或任务正在执行。');
     if(this.active.size>=64)throw new Error('待处理模型任务过多，请等待当前任务完成。');
@@ -142,14 +142,14 @@ export class ModelClient{
         const instructions=messages.filter(m=>m.role==='system'||m.role==='developer').map(m=>m.content).join('\n\n');
         const input=messages.filter(m=>m.role!=='system'&&m.role!=='developer').map(m=>({role:m.role,content:m.content}));
         if(c.provider==='chatgpt'){
-          const response=await this.request('responses',{model,instructions,input,store:false,stream:true},controller.signal);
+          const response=await this.request('responses',{model,instructions,input,store:false,stream:true},controller.signal,onDispatch);
           content=await consumeChatGPTStream(response);
-        }else{const result=await this.request('responses',{model,instructions,input,store:false,max_output_tokens:c.maxOutputTokens},controller.signal);content=responseText(result);}
+        }else{const result=await this.request('responses',{model,instructions,input,store:false,max_output_tokens:c.maxOutputTokens},controller.signal,onDispatch);content=responseText(result);}
       }else{
         const body={model,messages,temperature:0.2,stream:false,max_tokens:c.maxOutputTokens};
         // 译文不需要推理过程：DeepSeek 默认开启思考模式，会让输出 token 涨近 3 倍、耗时翻倍。
         if(c.provider==='deepseek'&&purpose==='translation')body.thinking={type:'disabled'};
-        const result=await this.request('chat/completions',body,controller.signal);
+        const result=await this.request('chat/completions',body,controller.signal,onDispatch);
         if(result.choices?.[0]?.finish_reason==='length')throw new Error('模型输出达到长度上限，请提高最大输出长度或缩短文本。');
         content=result.choices?.[0]?.message?.content;
       }

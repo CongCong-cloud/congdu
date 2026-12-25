@@ -18,7 +18,7 @@ ctx.assign(root,ctx.obj({Type:'Outlines',Count:1,First:child,Last:child}));
 ctx.assign(child,ctx.obj({Title:PDFString.of('Final chapter'),Parent:root,Dest:[pdf.getPage(79).ref,'Fit']}));
 pdf.catalog.set(PDFName.of('Outlines'),root);
 fs.writeFileSync(file,await pdf.save());
-const app=await _electron.launch({executablePath:process.env.PAPERDESK_TEST_EXECUTABLE,env:{...launchEnv(data),CONGDU_CONNECTOR_PORT:'0'},timeout:30000});
+const app=await _electron.launch({executablePath:process.env.PAPERDESK_TEST_EXECUTABLE||path.join(process.env.ELECTRON_OVERRIDE_DIST_PATH,'electron.exe'),args:process.env.PAPERDESK_TEST_EXECUTABLE?[]:[process.cwd()],env:{...launchEnv(data),CONGDU_CONNECTOR_PORT:'0'},timeout:30000});
 try{
   const win=await app.firstWindow();
   win.setDefaultTimeout(10000);
@@ -47,12 +47,58 @@ try{
     await btn('目录').click();
     await win.getByText('Final chapter',{exact:true}).waitFor();
     await win.screenshot({path:path.join(process.env.PAPERDESK_SCREENSHOTS,'outline.png')});
-    await btn('Final chapter').click();
+    await win.locator('.outline-dock .outline-jump').filter({hasText:'Final chapter'}).click();
     await waitPage(80);
-    await btn('目录').click();await btn('显示解析标题').click();
+    await btn('显示解析标题').click();
     await win.getByLabel('筛选章节').fill('Chapter 36');
-    await win.locator('.desk-dialog[open] .desk-list button').first().click();
+    await win.locator('.outline-dock .outline-jump').first().click();
     await waitPage(36);
+    await btn('关闭目录').click();
+    await btn('返回阅读位置').click();await waitPage(80);
+    await btn('前进阅读位置').click();await waitPage(36);
+    const number=win.getByLabel('当前页码',{exact:true});
+    await number.fill('7');await number.press('Escape');
+    assert.equal(await number.inputValue(),'36');
+    await number.fill('47');await number.press('Enter');await waitPage(47);
+    await win.keyboard.press('Alt+Shift+ArrowLeft');await waitPage(36);
+    const offset=()=>win.evaluate(()=>{
+      const sheet=document.querySelector('.pdf-page-slot[data-page-number="36"]').getBoundingClientRect();
+      return (document.querySelector('.pdf-scroll').getBoundingClientRect().top+28-sheet.top)/sheet.height;
+    });
+    const start=await offset();
+    await btn('放大').click();await waitPage(36);
+    assert.ok(Math.abs(await offset()-start)<.02,'preserve vertical reading position on zoom');
+    await btn('缩小').click();await waitPage(36);
+    assert.ok(Math.abs(await offset()-start)<.02,'preserve vertical reading position on zoom reset');
+    await win.screenshot({path:path.join(process.env.PAPERDESK_SCREENSHOTS,'reading-history.png')});
+    const rail=win.getByRole('slider',{name:'阅读进度'}),box=await rail.boundingBox();
+    const at=n=>win.mouse.move(box.x+(n-1)/79*box.width,box.y+box.height/2);
+    await at(36);await win.mouse.down();await at(68);
+    await win.locator('.rail-peek canvas:visible').waitFor();
+    await win.locator('.rail-peek').getByText('Chapter 68',{exact:true}).waitFor();
+    assert.equal(await number.inputValue(),'36');
+    await win.screenshot({path:path.join(process.env.PAPERDESK_SCREENSHOTS,'rail.png')});
+    await win.keyboard.press('Escape');await win.mouse.up();
+    assert.equal(await number.inputValue(),'36');
+    await at(36);await win.mouse.down();await at(22);await at(60);await win.mouse.up();
+    await waitPage(60);
+    await btn('返回阅读位置').click();await waitPage(36);
+    await rail.focus();await win.keyboard.press('End');await win.keyboard.press('Enter');
+    await waitPage(80);await btn('返回阅读位置').click();await waitPage(36);
+  }
+  const timings=[];
+  if(!process.env.BASELINE){
+    for(const term of ['Original page','reading test']){
+      await btn('文内查找').click();
+      const start=Date.now();
+      await win.getByLabel('文内关键词').fill(term);
+      await win.waitForFunction(()=>document.querySelector('.paper-find [role=status]')?.textContent==='1 / 80 · 第 1 页');
+      timings.push(Date.now()-start);
+      await btn('上一处').click();
+      await waitPage(80);
+      await btn('关闭文内查找').click();
+      if(process.env.OUTLINE_TEST){await btn('返回阅读位置').click();await waitPage(36)}
+    }
   }
   const counts=[];
   for(const n of [1,10,20,30,40,50,60,70,80,1]){
@@ -60,6 +106,6 @@ try{
     await waitPage(n);
     counts.push(await win.locator('.pdf-sheet canvas').count());
   }
-  console.log(JSON.stringify({pages:80,outline:!process.env.BASELINE&&!!process.env.OUTLINE_TEST,canvasCounts:counts}));
+  console.log(JSON.stringify({pages:80,rail:!!process.env.OUTLINE_TEST,history:!!process.env.OUTLINE_TEST,searchMs:timings,outline:!process.env.BASELINE&&!!process.env.OUTLINE_TEST,canvasCounts:counts}));
   if(!process.env.BASELINE)assert.ok(Math.max(...counts)<12);
 }finally{await app.close();}

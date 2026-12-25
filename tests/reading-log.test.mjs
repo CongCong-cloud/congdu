@@ -32,6 +32,8 @@ test('visits count unique pages and remain after removing bookmarks, trash hides
   assert.equal(logRows(db,'历史').length,1);
   recordPage(db,{...entry,label:'检查数据'});
   recordPage(db,{...entry,label:'图表'});
+  assert.deepEqual(logRows(db,'书签',docId),[{page:3,text:'图表'}]);
+  assert.deepEqual(logRows(db,'书签','other'),[]);
   assert.deepEqual(logRows(db,'书签').map(r=>r.text),['图表']);
   recordPage(db,{...entry,label:null});
   assert.equal(logRows(db,'书签').length,0);

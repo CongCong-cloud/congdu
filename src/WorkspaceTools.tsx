@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {BookMarked,Check,Ellipsis,FolderOpen,LayoutGrid,Leaf,List,Maximize2,Minimize2,Moon,Sun} from 'lucide-react';
+import {BookMarked,Check,Ellipsis,FolderOpen,LayoutGrid,Leaf,List,Maximize2,Minimize2,Moon,Sun,Waves} from 'lucide-react';
 import type {useAppearance} from './Appearance';
 type Theme=ReturnType<typeof useAppearance>;
 
@@ -9,6 +9,7 @@ export function LibraryDisplay({theme,grid,change}:{theme:Theme,grid:boolean,cha
       <button aria-label="列表视图" aria-pressed={!grid} onClick={()=>change(false)} title="列表视图"><List size={16}/></button>
       <button aria-label="卡片视图" aria-pressed={grid} onClick={()=>change(true)} title="卡片视图"><LayoutGrid size={15}/></button>
     </div>
+    <button className="icon-button" aria-label="减少动效" aria-pressed={theme.reducedMotion} onClick={theme.toggleMotion} title={theme.reducedMotion?'恢复动效':'减少动效'}><Waves size={17}/></button>
     <button className="icon-button" aria-label="深色模式" aria-pressed={theme.dark} onClick={theme.toggleDark} title={theme.dark?'关闭深色模式':'深色模式'}>{theme.dark?<Sun size={17}/>:<Moon size={17}/>}</button>
   </div>;
 }
@@ -28,6 +29,7 @@ export function MoreTools({theme,chapter,importPdf,reading,importing}:{theme:The
     {show&&<div className="more-sheet" role="group" aria-label="阅读工具">
       <button aria-pressed={theme.dark} onClick={theme.toggleDark}><Moon size={16}/>深色模式{theme.dark&&<Check size={14}/>}</button>
       <button aria-pressed={theme.eye} onClick={theme.toggle}><Leaf size={16}/>护眼模式{theme.eye&&<Check size={14}/>}</button>
+      <button aria-pressed={theme.reducedMotion} onClick={theme.toggleMotion}><Waves size={16}/>减少动效{theme.reducedMotion&&<Check size={14}/>}</button>
       <hr/>
       <button disabled={!reading} onClick={()=>{set(false);chapter();}}><BookMarked size={16}/>章节制卡</button>
       <button disabled={importing} onClick={()=>{set(false);importPdf();}}><FolderOpen size={16}/>导入 PDF</button>

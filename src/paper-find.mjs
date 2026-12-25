@@ -35,3 +35,13 @@ export function ranges(node,needle){
     range.setStart(start,a);range.setEnd(end,b+1);return range;
   });
 }
+
+// Mark only the current source/translation container for a temporary CSS reveal.
+// Each search effect owns its marker and clears it on navigation or teardown.
+export function markSearchTarget(previous,element){
+  const next=element?.closest?.(".inline-translation,.figure-caption-text,.reflow-block>p")??null;
+  if(previous===next)return next;
+  previous?.removeAttribute("data-paper-find-match");
+  next?.setAttribute("data-paper-find-match","");
+  return next;
+}

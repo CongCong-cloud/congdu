@@ -8,6 +8,7 @@ export type LibraryNote=Note&{document_title:string;conversation_id?:string};
 export type ResearchAnswerLink={conversationId:string;turnId:string};
 export type Vocab={id:string;doc_id:string;block_id:string|null;page:number;word:string;sentence:string;meaning:string;created:string};
 export type RememberedProvider={model?:string;baseUrl?:string;apiMode?:'chat'|'responses';hasKey?:boolean};
+export type AutoBudgetStatus={limit:number;used:number;exhausted:boolean;revision:number};
 export type Settings={provider:'local'|'openai'|'chatgpt'|'deepseek'|'compatible';apiMode:'chat'|'responses';baseUrl:string;model:string;translationModel:string;qaModel:string;maxOutputTokens:number;target:string;allowRemote:boolean;hasKey:boolean;apiKey?:string;clearKey?:boolean;remembered?:Record<string,RememberedProvider>};
 export type HighlightSpan={blockId:string;type:'objective'|'method'|'conclusion'|'manual';quote:string;originalQuote?:string;color?:string;page?:number;target?:'source'|'translation';created?:string;anchor?:{renderId:string;start:number;end:number;textHash:string};rects?:number[][];sources?:SourceAnchor[]};
 export function groupHighlights(spans:HighlightSpan[]){return (spans||[]).reduce<Record<string,HighlightSpan[]>>((map,span)=>{(map[span.blockId]??=[]).push(span);return map;},{});}

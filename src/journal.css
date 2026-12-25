@@ -1,0 +1,192 @@
+/* Journal typography is scoped to reflow. Manual font, spacing and width choices win. */
+.reading-preset{display:flex;flex-basis:100%;align-items:center;gap:18px}
+.reading-style .reading-preset label{display:flex;align-items:center;gap:8px;padding:0}
+.reading-style .reading-preset select{min-width:112px}
+.reading-area[data-journal]{
+  --journal-serif:Georgia,"Times New Roman","Noto Serif SC","Source Han Serif SC",SimSun,serif;
+  --journal-sans:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --journal-ink:var(--text);
+  --journal-note:var(--secondary-text);
+  --journal-dots:color-mix(in srgb,var(--journal-ink) 37%,transparent);
+}
+:root[data-appearance=standard] .reading-area[data-journal]{
+  --journal-ink:#17191e;
+  --journal-note:#555e69;
+}
+:root[data-appearance=standard] .reading-area[data-journal] :is(.reflow-scroll,.reflow-document){
+  background:#fff;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document{
+  box-shadow:none;
+  padding-block:1.5em 4em;
+}
+:root[data-appearance] .reading-area[data-journal]:not([data-width]) .reflow-document{
+  max-width:min(100%,64em);
+}
+:root[data-appearance] .immersive .reading-area[data-journal]:not([data-width]) .reflow-document{
+  max-width:min(100%,58em);
+}
+.reading-area[data-journal] .reflow-page-label{
+  color:var(--journal-note);
+  font:12px/1.5 var(--journal-sans);
+  border-color:var(--border);
+  margin-bottom:1.1em;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block{
+  margin-block:0 .22em;
+  padding-block:0 max(22px,1.2em);
+  color:var(--journal-ink);
+  font-family:var(--journal-serif);
+  font-kerning:normal;
+  text-rendering:optimizeLegibility;
+  line-break:strict;
+  text-autospace:normal;
+  word-break:normal;
+}
+:root[data-appearance] .reading-area[data-journal]:not([data-focus-paragraph]) .reflow-block:hover:not(.selected){
+  background:transparent;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block.selected{
+  background:transparent;
+  border-color:transparent;
+  box-shadow:inset 2px 0 var(--accent);
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-block:not(.title,.heading,.byline)>p{
+  margin:0;
+  padding:0;
+  font:400 1.16em/1.56 var(--journal-serif);
+  color:var(--journal-ink);
+  text-wrap:pretty;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block>.inline-translation{
+  background:transparent;
+  border:none;
+  box-shadow:none;
+  padding:0;
+  margin:.55em 0 0;
+  font:450 1.105em/1.86 var(--journal-serif);
+  color:var(--journal-ink);
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-block:not(.title,.heading,.byline)>.inline-translation>p{
+  margin:0;
+  padding:0;
+  font:inherit;
+  color:inherit;
+  text-wrap:pretty;
+}
+.reading-area[data-journal][data-dots]:not([data-language="纯译文"]) :is(.reflow-block:not(.title,.heading,.byline)>.inline-translation>p,.figure-caption-text.translation){
+  text-decoration:underline dotted var(--journal-dots) 1px;
+  text-underline-offset:.23em;
+  text-decoration-skip-ink:auto;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block.title{
+  margin-bottom:.8em;
+}
+.reading-area[data-journal] .reflow-block.title>p{
+  font:700 1.72em/1.27 var(--journal-serif);
+  text-wrap:balance;
+  color:var(--journal-ink);
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block.heading{
+  margin:1em -11px 0;
+  font:650 1.25em/1.35 var(--journal-sans);
+  color:var(--journal-ink);
+  text-wrap:balance;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block:is(.title,.heading)>.inline-translation{
+  margin-top:.25em;
+  font:600 .94em/1.55 var(--journal-sans);
+  color:var(--journal-note);
+}
+.reading-area[data-journal] .reflow-document .reflow-block.title .inline-translation p{color:inherit}
+.reading-area[data-journal] .reflow-figure figcaption{font-size:inherit}
+.reading-area[data-journal] .figure-caption .figure-caption-text{
+  font:550 .94em/1.55 var(--journal-sans);
+  text-align:left;
+  color:var(--journal-note);
+}
+.reading-area[data-journal] .figure-caption .figure-caption-text.translation{
+  font-weight:400;
+  line-height:1.85;
+  margin-top:.48em;
+}
+.reading-area[data-journal] .figure-caption-toggle{font-size:13px}
+.reading-area[data-journal] .reflow-document .reflow-block .sentence-line{
+  padding:0;
+  border:0;
+  background:transparent;
+}
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block[data-paired=yes]>.inline-translation{margin:.18em 0 1.1em}
+.reading-area[data-journal] .reflow-document .reflow-block .inline-translation .sentence-line{margin:0}
+.reading-area[data-journal] .reflow-block .hl:not(.manual){box-shadow:none;border-radius:0}
+:root[data-appearance=standard] .reading-area[data-journal] .hl.objective{background:#ffebb0}
+:root[data-appearance=standard] .reading-area[data-journal] .hl.method{background:#d9ecff}
+:root[data-appearance=standard] .reading-area[data-journal] .hl.conclusion{background:#ffd5dc}
+.reading-area[data-journal] .reflow-document .reflow-block-actions{
+  bottom:0;
+  top:auto;
+  font:12px/1.5 var(--journal-sans);
+  background:var(--surface);
+}
+
+:root[data-appearance] .reading-area[data-journal] .reflow-block:not(.title,.heading,.byline)>.inline-translation[lang=en]{
+  line-height:1.58;
+}
+:root[data-appearance] .reading-area[data-journal][data-language="纯译文"] .reflow-block>.inline-translation{
+  margin-top:0;
+}
+@media(max-width:1100px){
+  :root[data-appearance] .reading-area[data-journal] .reflow-document{padding-inline:24px}
+}
+
+.reading-preset{flex-wrap:wrap}
+.reflow-document .academic-species{font-style:italic;font-family:Georgia,"Times New Roman",serif}
+.reflow-document :is(.academic-script,.academic-citation){font-size:.73em;line-height:0;position:relative;vertical-align:baseline;font-variant-numeric:lining-nums}
+.reflow-document sup.academic-script{top:-.48em}
+.reflow-document sub.academic-script{top:.24em}
+.reflow-document .academic-citation{top:-.52em;color:var(--accent);white-space:nowrap;cursor:help;font-family:"Segoe UI",sans-serif;font-weight:550}
+.reflow-document .academic-citation:hover{text-decoration:underline}
+.reflow-document .academic-symbol{font-family:"Cambria Math","Segoe UI Symbol",serif;line-height:0}
+.reflow-document .academic-native{font-family:"Cambria Math","Segoe UI Symbol",serif}
+.reflow-document .academic-syntax{font-size:0;line-height:0}
+.reading .desk-tip{max-height:min(245px,50vh);max-width:calc(100vw - 16px)}
+
+.reflow-document .academic-native-citation{color:var(--accent);white-space:nowrap;cursor:help;position:relative}
+.reflow-document .academic-native-citation:hover{text-decoration:underline}
+
+.reflow-document .glyph-warning{border:1px solid var(--line);padding:.45em .7em;margin:0 0 .75em;color:var(--muted);font:400 12px/1.5 system-ui,sans-serif;border-radius:6px;background:var(--panel)}
+.reflow-document .glyph-warning button{margin-inline-start:.4em}
+
+.reflow-document .publication-note{font-size:.85em;color:var(--muted)}
+.reflow-document .publication-note-label{font:600 12px/1.5 system-ui,sans-serif;color:var(--muted);border-top:1px solid var(--line);padding-top:.9em;margin:1em 0 .6em}
+
+.reflow-document .native-cite-separator{font-size:.7em;vertical-align:super;line-height:0;position:relative;color:inherit}
+/* Publication notes keep their own selectable blocks but use a compact, secondary rhythm. */
+.reflow-document .reflow-block.publication-note,
+:root[data-appearance] .reading-area[data-journal] .reflow-document .reflow-block.publication-note{
+  padding-block:0 .16em;
+  margin-block:0 .2em;
+  line-height:1.42;
+}
+.reflow-document .reflow-block.publication-note>p,
+:root[data-appearance] .reading-area[data-journal] .reflow-block.publication-note>p{
+  margin:0;
+  padding:0;
+  font-size:.95em;
+  line-height:1.42;
+  color:var(--journal-note,var(--secondary-text,var(--text)));
+}
+
+/* Folded by default. Content stays in the DOM, so find/highlight/copy can
+ * address the same blocks and explicit note navigation can reveal one. */
+.reflow-document .publication-notes{margin:.35em 12px 1em;border:1px solid var(--border,var(--line));border-radius:8px;background:var(--subtle,transparent)}
+.reflow-document .publication-note-summary{display:flex;align-items:center;gap:.65em;cursor:pointer;padding:.65em .8em;list-style:none;font:500 13px/1.5 system-ui,sans-serif;color:var(--secondary-text,var(--muted,var(--text)))}
+.reflow-document .publication-note-summary::-webkit-details-marker{display:none}
+.reflow-document .publication-note-summary::before{content:'▸';color:var(--accent);font-size:1.15em;line-height:1}
+.reflow-document .publication-notes[open]>.publication-note-summary::before{content:'▾'}
+.reflow-document .publication-note-summary .publication-note-label{font:600 13px/1.5 system-ui,sans-serif;border:0;padding:0;margin:0;color:var(--text)}
+.reflow-document .publication-note-count{font-size:11px;flex:1}
+.reflow-document .publication-note-summary :is(.publication-note-show,.publication-note-hide){color:var(--accent);font-size:11px;white-space:nowrap}
+.reflow-document .publication-notes:not([open]) .publication-note-hide,.reflow-document .publication-notes[open] .publication-note-show{display:none}
+.reflow-document .publication-note-content{padding:.3em .7em .65em;border-top:1px solid var(--border,var(--line))}
+.reflow-document .publication-note-summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

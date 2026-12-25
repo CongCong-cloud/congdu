@@ -1,0 +1,16 @@
+:root {
+  --cd-space-0:0;--cd-space-1:4px;--cd-space-2:8px;--cd-space-3:12px;--cd-space-4:16px;--cd-space-5:20px;--cd-space-6:24px;--cd-space-8:32px;--cd-space-12:48px;
+  --cd-radius-control:8px;--cd-radius-panel:12px;--cd-radius-card:16px;
+  --cd-type-label:13px;--cd-type-body:14px;--cd-type-subtitle:16px;--cd-type-title:20px;
+  --cd-control:32px;--cd-motion-fast:140ms;--cd-motion-normal:200ms;
+  --cd-reader-min:560px;--cd-figure-dock:400px;--cd-figure-dock-wide:464px;
+  --cd-z-panel:80;--cd-focus:var(--accent);--cd-ease:var(--studio-ease,cubic-bezier(.22,.72,.22,1));
+}
+:root[data-appearance] .app-shell :is(.desk-bar,.desk-dialog,.desk-preview) button {
+  border-radius:var(--cd-radius-control);
+  min-height:var(--cd-control);
+}
+:root[data-appearance] .app-shell .desk-bar {gap:var(--cd-space-1);padding:var(--cd-space-1) var(--cd-space-2);}
+:root[data-appearance] .app-shell .desk-bar button {padding:var(--cd-space-1) var(--cd-space-2);font-size:var(--cd-type-label);}
+:root[data-motion=reduced]{--cd-motion-fast:0ms;--cd-motion-normal:0ms;}
+@media(prefers-reduced-motion:reduce){:root{--cd-motion-fast:0ms;--cd-motion-normal:0ms;}}

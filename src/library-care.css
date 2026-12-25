@@ -1,0 +1,15 @@
+.library-content .library-footer{flex-wrap:wrap}
+.library-footer .care-open{white-space:nowrap}
+.library-care{width:min(660px,92vw);max-height:85vh;overflow:auto;margin:auto;padding:22px 26px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 18px 64px #12234633;line-height:1.55;font-size:14px}
+.library-care::backdrop{background:#111a344f}
+.library-care :is(header,.care-actions,.care-issue){display:flex;gap:10px;align-items:center}
+.library-care header{justify-content:space-between;font-size:18px}
+.library-care section{border-top:1px solid var(--border);margin:16px 0;padding-top:14px}
+.library-care h3{margin:0;font-size:15px}
+.library-care p{margin:8px 0 12px;color:var(--secondary-text)}
+.library-care :is(button,select){font-size:13px;background:var(--surface);padding:6px 12px;border:1px solid var(--border);color:var(--text);border-radius:8px;white-space:nowrap}
+.library-care button:hover:not(:disabled){color:var(--accent);background:var(--choice)}
+.library-care .care-summary{padding:10px 12px;border-radius:9px;background:var(--choice);margin:8px 0;overflow-wrap:anywhere;font-size:13px}
+.library-care .care-issue{border-top:1px solid var(--border);padding:9px 0;font-size:13px}
+.care-issue strong{flex:1;overflow-wrap:anywhere}
+.care-issue span,.library-care [role=alert]{color:var(--accent)}

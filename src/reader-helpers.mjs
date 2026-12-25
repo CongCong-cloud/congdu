@@ -17,6 +17,16 @@ export function translatableBlock(b){
   const source=['figure','table'].includes(b.kind)?b.caption||'':b.text;
   return source.trim().length>3&&/\p{L}/u.test(source);
 }
+// Stable order within the visible part, the following pages and earlier pages.
+export function prioritize(queue,page,visible){
+  const now=[],next=[],earlier=[];
+  for(const block of queue){
+    if(visible.has(block.id))now.push(block);
+    else if(block.page>=page)next.push(block);
+    else earlier.push(block);
+  }
+  return [...now,...next,...earlier];
+}
 export function batchItems(blocks,plan,translations){
   return blocks.filter(b=>b.page>=plan.from&&b.page<=plan.to&&!translations[b.id]&&translatableBlock(b)&&(!plan.captions||['figure','table'].includes(b.kind)||/^(?:(?:fig(?:ure)?\.?|table)\s*\d+|[图表]\s*\d+)\s*[.:：。]/i.test(b.text.trim())));
 }

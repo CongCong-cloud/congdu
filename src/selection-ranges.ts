@@ -18,8 +18,14 @@ export function selectedReadingSegments(root:HTMLElement,range:Range,page:number
     const quote=selected.toString();if(!quote.trim())continue;
     const article=host.closest<HTMLElement>('[data-block-id]'),renderId=article?.dataset.blockId;if(!renderId)continue;
     const before=all.cloneRange();before.setEnd(selected.startContainer,selected.startOffset);
-    const start=before.toString().length,text=host.textContent??'';
+    let start=before.toString().length,text=host.textContent??'';
     const target=host.closest('.inline-translation')||host.classList.contains('translation')?'translation':'source';
+    // Anchors are relative to the original paragraph, even when sentences alternate.
+    if(host.hasAttribute('data-part')){
+      const siblings=[...article!.querySelectorAll<HTMLElement>(target==='source'?':scope>p':':scope>.inline-translation>p')];
+      start+=siblings.slice(0,siblings.indexOf(host)).reduce((n,p)=>n+(p.textContent?.length||0),0);
+      text=siblings.map(p=>p.textContent).join('');
+    }
     const block=rendered.find(b=>b.id===renderId);
     const end=start+quote.length;
     const sources=target==='source'&&block?.text===text&&block.sourceRanges?

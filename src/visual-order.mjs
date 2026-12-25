@@ -1,4 +1,5 @@
-import {extractPage} from './extract.mjs';
+import {extractPage,openingNoteBlocks} from './extract.mjs';
+import {splitOpeningNotes} from './opening-notes.mjs';
 
 /** Keep cropped visual labels out of prose and position the image by column. */
 export function outsideFigures(items,width,height,figures){
@@ -37,17 +38,18 @@ function findFigureCaption(blocks,figure){
 
 /** Full-width objects divide the page before column inference and prose grouping. */
 export function layoutPageWithVisuals(items,width,height,page,visuals){
+  const {body,groups}=splitOpeningNotes(items,width,height,page);
   const sorted=[...visuals].sort((a,b)=>a.bbox[1]-b.bbox[1]||a.bbox[0]-b.bbox[0]);
   const spanning=sorted.filter(({bbox:[x,,w]})=>w>=.55&&x<.38&&x+w>.62);
   const bands=Array.from({length:spanning.length+1},()=>[]);
-  for(const item of items){
+  for(const item of body){
     const y=1-((item.transform?.[5]??0)+Math.abs(item.height??0)/2)/height;
     const next=spanning.findIndex(block=>y<block.bbox[1]);
     bands[next<0?spanning.length:next].push(item);
   }
   const blocks=[];
   bands.forEach((band,i)=>{
-    const prose=extractPage(band,width,height,page,{minColumnRows:spanning.length?2:4});
+    const prose=extractPage(band,width,height,page,{minColumnRows:spanning.length?2:4,openingNotes:false});
     blocks.push(...prose);
     if(spanning[i])blocks.push(spanning[i]);
   });
@@ -58,5 +60,5 @@ export function layoutPageWithVisuals(items,width,height,page,visuals){
     if(at>=0)blocks[at]=figure;
     else insertColumnVisual(blocks,figure);
   }
-  return blocks;
+  return [...blocks,...openingNoteBlocks(groups,width,height,page)];
 }

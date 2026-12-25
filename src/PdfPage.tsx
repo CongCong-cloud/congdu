@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {PDFDocumentProxy,RenderTask} from 'pdfjs-dist';
-import {pdfjs} from './pdf';
+import {pdfjs,readPdfText} from './pdf';
 import type {Block,Note,HighlightSpan} from './types';
 import {InkCanvas,type InkStroke} from './InkCanvas';
 
@@ -16,7 +16,7 @@ export function PdfPage({pdf,page,zoom,blocks,notes,selected,highlightColors={},
       container.replaceChildren();container.style.setProperty('--scale-factor',String(viewport.scale));
       // PDF.js 5 uses this variable to size glyphs and align selection with canvas.
       container.style.setProperty('--total-scale-factor',String(viewport.scale*viewport.userUnit));
-      const content=await p.getTextContent();if(cancelled)return;
+      const content=await readPdfText(p,pdf);if(cancelled)return;
       render=p.render({canvas:c,canvasContext:c.getContext('2d')!,viewport,transform:ratio===1?undefined:[ratio,0,0,ratio,0,0]});
       layer=new pdfjs.TextLayer({textContentSource:content,container,viewport});await Promise.all([render.promise,layer.render()]);setError('');
     }catch(e){if(!cancelled&&!(e instanceof Error&&e.name==='RenderingCancelledException'))setError(e instanceof Error?e.message:'页面显示失败。');}})();

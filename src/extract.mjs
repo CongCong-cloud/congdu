@@ -1,8 +1,40 @@
+import {splitOpeningNotes} from "./opening-notes.mjs";
 /** Geometry-only prose extraction. Detect gutters BEFORE joining text runs. */
 const scripts={
   super:Object.fromEntries([...('0123456789+-=()in')].map((char,i)=>[char,[...'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ'][i]])),
   sub:Object.fromEntries([...('0123456789+-=()')].map((char,i)=>[char,[...'₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎'][i]]))
 };
+
+// A raised citation may be split into multiple runs by punctuation or font.
+// Group only adjacent small runs with the same raised baseline, then verify
+// an adjacent larger text baseline. Unicode digits retain the geometry proof.
+function groupedRaisedNumbers(row,median){
+  const output=new Map();let group=[];
+  const flush=()=>{
+    if(!group.length)return;
+    const text=group.map(r=>r.text.trim()).join('');
+    if(/^\d+(?:\s*[,，;；–—-]\s*\d+)+$/u.test(text)&&text.length<=60){
+      const left=group[0].x,right=group.at(-1).x+group.at(-1).width;
+      const size=Math.max(...group.map(r=>r.height)),baseline=group[0].baseline;
+      const anchor=row.runs.some(r=>!group.includes(r)&&r.height>=size*1.18&&
+        r.baseline-baseline>=Math.max(1.15,r.height*.12)&&
+        Math.abs(r.baseline-row.baseline)<median*.25&&
+        Math.max(r.x-right,left-r.x-r.width,0)<median*.43);
+      if(anchor)for(const r of group)output.set(r,[...r.text].map(c=>/[0-9]/.test(c)?scripts.super[c]:c).join(''));
+    }
+    group=[];
+  };
+  for(const r of row.runs){
+    const eligible=r.height<=median*.9&&row.baseline-r.baseline>=Math.max(1.15,median*.12)&&/^[\d,，;；–—\-\s]+$/u.test(r.text)&&r.text.trim();
+    if(!eligible){flush();continue;}
+    const prev=group.at(-1);
+    if(prev&&(Math.abs(prev.baseline-r.baseline)>Math.max(.8,median*.13)||
+      r.x-prev.x-prev.width>median*.32||r.x<prev.x+prev.width-median*.3||
+      Math.max(prev.height,r.height)>Math.min(prev.height,r.height)*1.32))flush();
+    group.push(r);
+  }
+  flush();return output;
+}
 
 function scriptText(run,row,median){
   const neighbor=row.runs.filter(b=>b!==run&&b.height>=run.height*1.18&&Math.abs(b.baseline-row.baseline)<median*.25&&
@@ -10,7 +42,23 @@ function scriptText(run,row,median){
   const delta=neighbor?neighbor.baseline-run.baseline:0,text=run.text.trim();
   if(text.length>8||Math.abs(delta)<Math.max(1.15,(neighbor?.height??median)*.12))return run.text;
   const glyphs=delta>0?scripts.super:scripts.sub;
-  return [...text].every(char=>glyphs[char])?[...text].map(char=>glyphs[char]).join(''):run.text;
+  const normalized=text.replace(/−/g,'-');
+  return [...normalized].every(char=>glyphs[char])?[...normalized].map(char=>glyphs[char]).join(''):run.text;
+}
+
+// Hard ASCII hyphens at PDF line endings are ambiguous. Keep strong
+// evidence of compounds/identifiers, otherwise retain the established
+// word-unwrapping behavior. Never infer Unicode nonbreaking hyphens away.
+const compoundLeads=new Set('well ill self cross high low long short single double triple multi peer time dose strain species cell tissue site gene protein model data user source state full half non quasi pseudo in vitro ex vivo'.split(' '));
+const compoundTails=new Set('known dependent independent induced mediated associated related specific resistant sensitive binding bound linked derived based driven regulated type like fold rich free wide level scale first second third positive negative matched controlled treated selected'.split(' '));
+function joinWrappedLine(previous,next){
+  previous=previous.trimEnd();next=next.trimStart();
+  if(previous.endsWith('\u00ad'))return previous.slice(0,-1)+next;
+  if(/[^\s][\u2010\u2011]$/u.test(previous))return previous+next;
+  if(!/[^\s]-$/u.test(previous))return previous+' '+next;
+  const left=previous.match(/[\p{L}\p{N}_.-]+(?=-$)/u)?.[0]??'',right=next.match(/^[\p{L}\p{N}_]+/u)?.[0]??'';
+  if(/[\p{N}\p{Lu}]$/u.test(left)||/^[\p{N}\p{Lu}]/u.test(right)||compoundLeads.has(left.toLowerCase())||compoundTails.has(right.toLowerCase())||left.toLowerCase()+'-'+right.toLowerCase()==='re-suspended')return previous+next;
+  return previous.slice(0,-1)+next;
 }
 
 function fontMedian(runs){
@@ -72,7 +120,17 @@ function findGutter(runs,width,height,median,minRows){
   return best?.cut??null;
 }
 
-export function extractPage(items,width,height,page,{minColumnRows=4}={}){
+export function openingNoteBlocks(groups,width,height,page){
+  return groups.flatMap(items=>extractPage(items,width,height,page,{minColumnRows:Infinity,openingNotes:false}).map(block=>({
+    ...block,kind:'publication-note',
+    text:block.text.replace(/(\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.)\s+((?:com|cn|edu|org|net)\b)/gi,'$1$2')
+  })));
+}
+export function extractPage(items,width,height,page,{minColumnRows=4,openingNotes=true}={}){
+  if(openingNotes&&page===1){
+    const {body,groups}=splitOpeningNotes(items,width,height,page);
+    if(groups.length)return [...extractPage(body,width,height,page,{minColumnRows,openingNotes:false}),...openingNoteBlocks(groups,width,height,page)];
+  }
   const runs=items.filter(i=>typeof i.str==='string'&&i.str.trim()&&Array.isArray(i.transform))
     // Rotated journal banners belong to page decoration, never inline prose.
     .filter(i=>Math.abs(i.transform[0])>=Math.abs(i.transform[1]))
@@ -84,14 +142,15 @@ export function extractPage(items,width,height,page,{minColumnRows=4}={}){
   const median=fontMedian(runs),gutter=findGutter(runs,width,height,median,minColumnRows),rows=makeRows(runs,median);
   const lines=[];
   for(const row of rows){
+    const raised=groupedRaisedNumbers(row,median);
     let line=null;
     for(const run of row.runs){
       const crossesGutter=gutter!==null&&line&&line.x+line.width<=gutter&&run.x>=gutter&&run.x-(line.x+line.width)>=Math.max(8,median*.8);
       if(!line||crossesGutter||run.x-(line.x+line.width)>Math.max(22,median*2)){
-        line={...run,runs:[run],bottom:run.y+run.height};lines.push(line);
+        line={...run,text:raised.get(run)??run.text,runs:[run],bottom:run.y+run.height};lines.push(line);
       }else{
         const gap=run.x-(line.x+line.width);
-        line.text+=(gap>median*.15?' ':'')+scriptText(run,row,median);
+        line.text+=(gap>median*.15?' ':'')+(raised.get(run)??scriptText(run,row,median));
         line.width=Math.max(line.width,run.x+run.width-line.x);
         line.y=Math.min(line.y,run.y);line.bottom=Math.max(line.bottom,run.y+run.height);line.runs.push(run);
       }
@@ -125,7 +184,7 @@ export function extractPage(items,width,height,page,{minColumnRows=4}={}){
     const aligned=current&&line.x<=current.x+median*.6&&line.x>=current.x-median*2;
     const continuation=current&&!heading&&current.kind!=='heading'&&current.column===line.column&&!indented&&aligned&&gap>=-1&&gap<pitch+slack&&Math.abs(line.fontSize-current.lineHeight)<median*.3;
     if(continuation){
-      current.text=current.text.endsWith('-')?current.text.slice(0,-1)+line.text:current.text+' '+line.text;
+      current.text=joinWrappedLine(current.text,line.text);
       current.x=Math.min(current.x,line.x);current.right=Math.max(current.right,line.x+line.width);current.bottom=Math.max(current.bottom,line.bottom);
     }else{
       current={text:line.text,x:line.x,firstX:line.x,y:line.y,right:line.x+line.width,bottom:line.bottom,lineHeight:line.fontSize,column:line.column,kind:heading?'heading':'text'};blocks.push(current);

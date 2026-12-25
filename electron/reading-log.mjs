@@ -21,8 +21,10 @@ export function recordPage(lib,{docId,page,total,label}){
     lib.flush();
   }
 }
-export function logRows(lib,tab){
+export function logRows(lib,tab,docId){
   const source=' FROM reading_pages r JOIN documents d ON r.doc_id=d.id WHERE d.id NOT IN (SELECT doc_id FROM recycle_bin)';
+  if(tab==='书签'&&typeof docId==='string')return lib.all('SELECT r.page,r.bookmark AS text'+source+
+    ' AND r.doc_id=? AND bookmark IS NOT NULL ORDER BY r.page',[docId]);
   if(tab==='书签')return lib.all('SELECT r.doc_id,r.page,r.bookmark AS text,r.marked AS stamp,d.title'+source+' AND bookmark IS NOT NULL ORDER BY marked DESC');
   if(tab==='历史')return lib.all('SELECT r.doc_id,r.page,r.visited AS stamp,d.title'+source+' AND visited IS NOT NULL ORDER BY visited DESC LIMIT 300');
   if(tab==='进度')return lib.all('SELECT r.doc_id,d.title,d.pages,COUNT(*) AS seen,MAX(visited) AS stamp, (SELECT page FROM reading_pages x WHERE x.doc_id=r.doc_id AND x.visited IS NOT NULL ORDER BY visited DESC LIMIT 1) AS page'+source+' AND visited IS NOT NULL AND r.page<=d.pages GROUP BY r.doc_id ORDER BY stamp DESC');

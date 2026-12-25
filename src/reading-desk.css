@@ -34,3 +34,20 @@
 .reader-options hr{border:0;border-top:1px solid var(--border,#dce2ee);margin:18px 0}
 .equation-preview{margin:6px 0;font-size:13px}
 .equation-preview summary{cursor:pointer;color:var(--accent,#5251b8)}
+.translation-usage{max-height:88vh;overflow:auto}
+.translation-usage p{line-height:1.7;color:var(--secondary-text);margin:.55em 0}
+.translation-usage h3{font-size:14px;margin:1.1em 0 .5em}
+.translation-prefetch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}
+.translation-prefetch select{font:inherit;color:inherit;background:var(--choice);border:1px solid var(--border);border-radius:6px;padding:7px}
+.translation-metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:10px 0}
+.translation-metrics>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)}
+.translation-metrics dt{font-size:12px}
+.translation-metrics dd{font-variant-numeric:tabular-nums;font-weight:650;margin:0}
+.translation-metrics-note{font-size:12px}
+.translation-budget-controls{padding:4px 12px 7px;background:var(--choice);border-radius:8px;margin:6px 0 12px}
+.translation-budget-controls h3{margin:8px 0 5px}
+.translation-budget-control{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.translation-budget-control label{display:flex;align-items:center;gap:8px}
+.translation-budget-control input{width:92px;background:var(--surface);padding:5px 7px}
+.translation-budget-control button{border:1px solid var(--border);background:var(--surface)}
+.budget-pause-badge{white-space:nowrap;color:#a15a12;font-size:12px;font-weight:600;background:#ffedc7;padding:4px 6px;border-radius:6px}

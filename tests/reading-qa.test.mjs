@@ -222,3 +222,42 @@ test('short selected passages reach the reading model even for an elliptical fol
     assert.ok(f.calls[0].messages.at(-1).content.includes(source));
   }finally{f.library.close();fs.rmSync(f.root,{recursive:true,force:true});}
 });
+
+test('an explicitly offline reading preset prevents literature search despite a search-related question',async()=>{
+ const f=await fixture();
+ try{
+   const answer=await f.qa.ask({docId:f.doc.id,question:'请为这篇论文制定最新研究的文献检索策略和综述提纲',requestId:'offline-preset',online:false});
+   assert.equal(f.calls.length,1,'one answer completion, no search-planning completion');
+   assert.ok(!answer.method.includes('已联网检索'));
+   assert.ok(f.calls[0].messages.at(-1).content.includes('未发起在线检索'));
+ }finally{f.library.close();fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('whole-paper overview balances real sections under the focused evidence cap with one local-model call; anchor stays targeted',async()=>{
+ const f=await fixture();
+ try{
+  const make=(page,kind,text,bbox)=>({page,kind,text,bbox});
+  const long=(x)=>x+' '+('Experimental data with controls and documented results. ').repeat(70);
+  const rows=[
+   make(1,'title','Study title',[.1,.04,.8,.05]),
+   make(1,'heading','Abstract',[.1,.1,.8,.03]),make(1,'text',long('ABSTRACT DATA'),[.1,.14,.8,.17]),
+   make(1,'heading','Introduction',[.1,.32,.8,.03]),make(1,'text',long('BACKGROUND DATA'),[.1,.36,.8,.2]),
+   make(2,'heading','Materials and methods',[.1,.05,.8,.04]),make(2,'text',long('METHOD FOCAL MARKER'),[.1,.1,.8,.3]),
+   make(2,'heading','Results',[.1,.42,.8,.04]),make(2,'text',long('RESULT DATA'),[.1,.48,.8,.26]),
+   make(2,'text','FIGURE 1 | Controls and result evidence.',[.1,.75,.8,.06]),
+   make(3,'heading','Discussion',[.1,.05,.8,.04]),make(3,'text',long('DISCUSSION DATA'),[.1,.1,.8,.26]),
+   make(3,'heading','Conclusions',[.1,.38,.8,.04]),make(3,'text',long('CONCLUSION DATA'),[.1,.43,.8,.26]),
+   make(3,'heading','References',[.1,.72,.8,.04]),make(3,'text',long('BIBLIOGRAPHY MUST STAY OUT'),[.1,.77,.8,.12])
+  ];
+  f.library.saveBlocks(f.doc.id,rows,3);
+  const first=await f.qa.ask({docId:f.doc.id,question:'请总结这篇论文。',requestId:'overview',online:true});
+  assert.equal(f.calls.length,1,'one model answer request, no automated online planning');
+  assert.match(first.method,/真实章节抽样/);assert.match(first.method,/摘要.*引言.*材料与方法.*结果.*讨论.*结论/);
+  const user=f.calls[0].messages.at(-1).content,evidence=user.split('可选参考资料：\n')[1].split('\n\n在线检索状态：')[0];
+  assert.ok(evidence.length<=8000);assert.ok(!evidence.includes('BIBLIOGRAPHY MUST STAY OUT'));assert.match(evidence,/FIGURE 1/);
+  const stored=f.library.blocks(f.doc.id);
+  for(const cite of first.citations){const b=stored.find(x=>x.id===cite.block_id);assert.ok(b);assert.equal(cite.page,b.page);assert.ok(b.text.startsWith(cite.text));}
+  const focal=stored.find(x=>x.text.startsWith('METHOD FOCAL MARKER'));const second=await f.qa.ask({docId:f.doc.id,question:'总结这篇论文。',requestId:'anchored',online:false,anchor:{page:focal.page,block_id:focal.id,quote:'METHOD FOCAL MARKER',target:'source'}});
+  assert.equal(f.calls.length,2);assert.equal(second.citations[0].block_id,focal.id);assert.ok(!second.method.includes('章节抽样'));
+ }finally{f.library.close();fs.rmSync(f.root,{recursive:true,force:true});}
+});

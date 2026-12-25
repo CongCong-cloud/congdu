@@ -1,7 +1,7 @@
 import {ImageSelection} from './ImageSelection';
 import {useEffect,useRef,useState} from 'react';
 import type {PDFDocumentProxy,RenderTask} from 'pdfjs-dist';
-import {pdfjs} from './pdf';
+import {pdfjs,readPdfText} from './pdf';
 import {noteTurnId,type Block,type Note,type HighlightSpan} from './types';
 import {pdfSourceRects} from './pdf-source-range';
 import {locateQuote} from '../electron/highlight-anchors.mjs';
@@ -68,7 +68,7 @@ export function PdfSheet({ratios,docId,pdf,page,zoom,width,blocks,notes,selected
       container.replaceChildren();
       container.style.setProperty('--scale-factor',String(viewport.scale));
       container.style.setProperty('--total-scale-factor',String(viewport.scale*viewport.userUnit));
-      const content=await p.getTextContent();if(cancelled)return;
+      const content=await readPdfText(p,pdf);if(cancelled)return;
       render=p.render({canvas:c,canvasContext:c.getContext('2d')!,viewport,transform:ratio===1?undefined:[ratio,0,0,ratio,0,0]});
       layer=new pdfjs.TextLayer({textContentSource:content,container,viewport});
       await Promise.all([render.promise,layer.render()]);
@@ -92,7 +92,7 @@ export function PdfSheet({ratios,docId,pdf,page,zoom,width,blocks,notes,selected
     <div className="region-layer">{blocks.map(b=>{
       const marked=notes.some(n=>!noteTurnId(n)&&!n.needs_review&&(n.block_id===b.id||(n.page===b.page&&n.quote&&b.text.includes(n.quote))));
       const tone=highlightColors[b.id];
-      return <button key={b.id} className={`block-region ${selected===b.id?'selected':''} ${marked?'marked':''}`} style={{left:b.bbox[0]*100+'%',top:b.bbox[1]*100+'%',width:b.bbox[2]*100+'%',height:b.bbox[3]*100+'%',...(tone?{background:tone+'88'}:{})}} aria-label={`选择段落：${b.text.slice(0,40)}`} onClick={()=>onSelect(b)}><span>选择段落</span></button>;
+      return <button key={b.id} data-source-block-id={b.id} className={`block-region ${selected===b.id?'selected':''} ${marked?'marked':''}`} style={{left:b.bbox[0]*100+'%',top:b.bbox[1]*100+'%',width:b.bbox[2]*100+'%',height:b.bbox[3]*100+'%',...(tone?{background:tone+'88'}:{})}} aria-label={`选择段落：${b.text.slice(0,40)}`} onClick={()=>onSelect(b)}><span>选择段落</span></button>;
     })}</div>
     <div className="pdf-manual-highlights" aria-hidden="true">{[...manualHighlights.flatMap(span=>(span.rects??[]).map(rect=>({rect,color:span.color}))),...projectedHighlights].map(({rect:r,color},i)=><span key={i} className="pdf-manual-highlight" style={{left:r[0]*100+'%',top:r[1]*100+'%',width:r[2]*100+'%',height:r[3]*100+'%',background:color??'#ffe58a'}}/>)}</div>
     {onQuestion&&!inkActive&&<div className="pdf-qa-layer">{questionRects.map(({id,rect})=>{

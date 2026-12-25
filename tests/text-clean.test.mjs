@@ -156,3 +156,8 @@ test('cleanBlocks never merges a page number into the paragraph below it',()=>{
   assert.equal(cleaned[1].text,'single-cell profiles rendered by MOMIA show the same pattern across all cells','the paragraph below is untouched');
   assert.equal(cleaned[1].repeat,undefined);
 });
+
+test('explicit publication notes preserve label punctuation and do not join body paragraphs',()=>{
+ const rows=[{id:'body',page:1,kind:'text',text:'Main paragraph',bbox:[.3,.5,.6,.1]},{id:'note',page:1,kind:'publication-note',text:'Edited by:',bbox:[.08,.46,.2,.02]},{id:'author',page:1,kind:'publication-note',text:'Example Author,',bbox:[.08,.49,.2,.02]}];
+ const result=cleanBlocks(rows,{documentLayout:true});assert.deepEqual(result.map(b=>[b.kind,b.text]),rows.map(b=>[b.kind,b.text]));
+});

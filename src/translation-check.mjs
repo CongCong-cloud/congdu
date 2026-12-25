@@ -18,3 +18,25 @@ export function missingTokens(source,translation){
   }
   return [...missing];
 }
+
+// Case-sensitive candidates only. Keep the decision to lock a spelling with the reader.
+export function identifiers(text){
+  return [...new Set(text.match(/(?<![A-Za-z0-9_])(?:[A-Za-z]{2,9}-?\d{1,5}[A-Za-z]{0,3}|[A-Z]{2,8}-[α-ωΑ-Ω]|[a-z]{2,5}[A-Z][0-9]?)(?![A-Za-z0-9_])/gu)||[])];
+}
+export function suggestions(blocks){
+  const found=new Map();
+  for(const b of blocks){
+    const text=b.caption||b.text||'';
+    for(const m of text.matchAll(/\(([A-Z]{2,8})\)/g)){
+      const words=text.slice(Math.max(0,m.index-140),m.index).trim().split(/\s+/).slice(-m[1].length);
+      if(words.map(w=>w[0]).join('').toUpperCase()===m[1])found.set(m[1],words.join(' '));
+    }
+    for(const name of identifiers(text))if(!found.has(name))found.set(name,'');
+    if(found.size>=200)break;
+  }
+  return [...found].sort((a,b)=>Number(!!b[1])-Number(!!a[1])).slice(0,200);
+}
+export function missingNames(source,translation){
+  const present=new Set(identifiers(translation));
+  return identifiers(source).filter(t=>!present.has(t));
+}

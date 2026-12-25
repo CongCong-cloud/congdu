@@ -32,3 +32,13 @@ test('backup reopens separately, omits settings, preserves source and refuses da
   assert.equal(fs.readdirSync(dir).length,2);
   other.db.close();lib.db.close();
 });
+
+test('bare sequential bibliography numbers split joined entries, while volumes and article IDs stay intact',()=>{
+ const rows=['References 1 A. Example and','B. Sample, Journal, 2021, 270, 129481. 2 C. Author, Journal, 2022, 11, 5. 3 D. Reader, Journal.','4 E. Test, Journal, 2023.','A continuation 200 F. Not a reference.'];
+ const {references,bibliographyIds}=deskIndex(rows.map((text,i)=>({text,id:'b'+i,page:8})));
+ assert.deepEqual(references.map(r=>r.number),[1,2,3,4]);
+ assert.equal(references[0].text.trim(),'A. Example and B. Sample, Journal, 2021, 270, 129481.');
+ assert.equal(references[1].text.trim(),'C. Author, Journal, 2022, 11, 5.');
+ assert.ok(references[3].text.includes('200 F. Not a reference.'));
+ assert.deepEqual([...bibliographyIds],['b0','b1','b2','b3']);
+});

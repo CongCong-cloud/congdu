@@ -404,9 +404,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-
-## WordNet 3.1
-
-The local study dictionary is derived from Princeton WordNet 3.1.
-See the full copyright and redistribution notice in the distributed wordnet/LICENSE.txt.

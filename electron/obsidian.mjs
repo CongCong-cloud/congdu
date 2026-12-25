@@ -414,7 +414,7 @@ export class ObsidianSync {
     if (!clean) return '';
     if (/[\u3400-\u9fff]/.test(clean)) return '';
     try {
-      const result = await this.translator.translate({ docId, text: clean.slice(0, 6000), requestId: crypto.randomUUID() });
+      const result = await this.translator.translate({ docId, text: clean.slice(0, 6000), requestId: crypto.randomUUID(), automatic: true });
       return String(result?.text ?? '').trim();
     } catch (error) {
       this.log('warn', `翻译失败：${error.message}`, docId);

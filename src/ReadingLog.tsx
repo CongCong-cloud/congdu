@@ -39,6 +39,7 @@ export function ReadingLog({docId,page,total,open,locked}:Props){
     if(!editing)return;
     try{
       await api('recordPage',{docId:editing.doc_id,page:editing.page,label:value});
+      window.dispatchEvent(new CustomEvent('bookmark-saved',{detail:editing.doc_id}));
       edit(null);search('');refresh(n=>n+1);
     }catch(e){fail(e instanceof Error?e.message:'无法保存书签');}
   }

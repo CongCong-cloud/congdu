@@ -1,5 +1,7 @@
 ::highlight(paper-results){background-color:rgba(255,209,51,.52)}
 ::highlight(paper-current){background-color:rgba(255,151,30,.45)}
+/* A match in a long caption can be below its normal two-line clamp. */
+.reading-area .figure-caption .figure-caption-text[data-paper-find-match]{display:block;-webkit-line-clamp:unset;overflow:visible}
 .paper-find{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px;background:var(--surface,#fff);border-bottom:1px solid var(--border,#dce2ee);font-size:13px}
 .paper-find input,.paper-find button{padding:6px 10px;color:inherit;background:transparent;border:1px solid var(--border,#d6e1ec);border-radius:6px}
 .paper-find input{width:min(34vw,440px)}

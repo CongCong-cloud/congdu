@@ -3,6 +3,9 @@ import {Leaf} from 'lucide-react';
 
 type Appearance='standard'|'eye'|'dark';
 const storageKey='congdu-appearance';
+const motionKey='congdu-motion';
+const readReducedMotion=()=>{try{return localStorage.getItem(motionKey)==='reduced';}catch{return false;}};
+const applyMotion=(reduced:boolean)=>{document.documentElement.dataset.motion=reduced?'reduced':'full';};
 
 function readAppearance():Appearance{
   try{const mode=localStorage.getItem(storageKey);return mode==='eye'||mode==='dark'?mode:'standard';}
@@ -14,16 +17,17 @@ function applyAppearance(appearance:Appearance){
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',appearance==='eye'?'#eef0df':appearance==='dark'?'#151925':'#f1f3fa');
 }
 
-export function initializeAppearance(){applyAppearance(readAppearance());}
+export function initializeAppearance(){applyAppearance(readAppearance());applyMotion(readReducedMotion());}
 
 export function useAppearance(){
-  const [appearance,setAppearance]=useState(readAppearance);
+  const [appearance,setAppearance]=useState(readAppearance),[reducedMotion,setReducedMotion]=useState(readReducedMotion);
   function choose(next:Appearance){
     applyAppearance(next);
     try{localStorage.setItem(storageKey,next);}catch{}
     setAppearance(next);
   }
-  return {eye:appearance==='eye',dark:appearance==='dark',toggle:()=>choose(appearance==='eye'?'standard':'eye'),toggleDark:()=>choose(appearance==='dark'?'standard':'dark')};
+  function toggleMotion(){const reduced=!reducedMotion;applyMotion(reduced);try{localStorage.setItem(motionKey,reduced?'reduced':'full');}catch{}setReducedMotion(reduced);}
+  return {eye:appearance==='eye',dark:appearance==='dark',toggle:()=>choose(appearance==='eye'?'standard':'eye'),toggleDark:()=>choose(appearance==='dark'?'standard':'dark'),reducedMotion,toggleMotion};
 }
 
 export function AppearanceButton({eye,toggle,compact=false}:{eye:boolean;toggle:()=>void;compact?:boolean}){
