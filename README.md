@@ -2,7 +2,7 @@
 
 聪读是面向 Windows 的本地文献阅读工作台，支持 PDF 阅读与翻译、跨库检索、文献问答、笔记和卡片复习。
 
-**新用户：阅读 [完整使用教程](docs/USER_GUIDE.md)**，包含 10 分钟上手、模型、阅读、AI、翻译预算、笔记、研究及备份升级。每次发布随功能同步维护，见 [发布检查清单](docs/RELEASE_CHECKLIST.md)。
+**新用户：阅读 [完整使用教程](docs/USER_GUIDE.md)**，包含 10 分钟上手、模型、阅读、AI、翻译预算、笔记、研究及备份升级。想使用翻译或 AI 问答，请在启动后首先按教程接入自己的可用模型；没有 AI 服务也可以直接本地阅读。每次发布随功能同步维护，见 [发布检查清单](docs/RELEASE_CHECKLIST.md)。
 
 [最新 Windows 便携版](https://github.com/CongCong-cloud/congdu/releases/latest) · [版本变更](CHANGELOG.md)
 
