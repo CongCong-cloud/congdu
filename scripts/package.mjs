@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import electron from 'electron';
+import {verifyGuide} from './verify-guide.mjs';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+// Do not create a new package with stale or missing user instructions.
+verifyGuide(root);
 const output=path.resolve(process.env.CONGDU_OUTPUT_DIR||process.env.PAPERDESK_OUTPUT_DIR||path.join(root,'release',`聪读-${pkg.version}-win-x64`));
 if(fs.existsSync(output))throw new Error('Output already exists. Choose a new versioned output path.');
 fs.mkdirSync(output,{recursive:true});
@@ -76,4 +79,10 @@ if(fs.existsSync(distHtml)){
 }
 fs.copyFileSync(path.join(root,'README.md'),path.join(output,'使用说明.md'));
 fs.copyFileSync(path.join(root,'THIRD-PARTY-NOTICES.md'),path.join(output,'THIRD-PARTY-NOTICES.md'));
+// Preserve relative links from the bundled README and tutorial, and verify exact docs.
+fs.mkdirSync(path.join(output,'docs'),{recursive:true});
+for(const file of ['docs/USER_GUIDE.md','docs/RELEASE_CHECKLIST.md','CHANGELOG.md']){
+  fs.copyFileSync(path.join(root,file),path.join(output,file));
+}
+verifyGuide(root,{portableDir:output});
 console.log(output);

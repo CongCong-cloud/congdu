@@ -4,6 +4,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $inputDirectory = (Resolve-Path -LiteralPath $PortableDirectory).Path
+& node (Join-Path $PSScriptRoot 'verify-guide.mjs') --portable-dir $inputDirectory
+if ($LASTEXITCODE -ne 0) { throw '教程版本或便携文档不同步，禁止生成发布 ZIP。' }
 $outputDirectory = (New-Item -ItemType Directory -Path $Destination -Force).FullName
 if ([IO.Path]::GetFullPath($outputDirectory).StartsWith($inputDirectory.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase) -or
     $inputDirectory -eq $outputDirectory) { throw '输出目录不能位于便携版目录内。' }

@@ -38,4 +38,5 @@ if(fs.existsSync(notes)){
   }
 }else fs.writeFileSync(notes,`${head}${line}`,'utf8');
 console.log(`${before} → ${next}`);
+console.log('新版本须更新 docs/USER_GUIDE.md 当前版本、实际操作章节及本版使用变化；运行 node scripts/verify-guide.mjs。');
 console.log('记得：node scripts/demo.mjs && tsc --noEmit && vite build，再 CONGDU_OUTPUT_DIR=... node scripts/package.mjs');
